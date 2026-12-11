@@ -9,6 +9,7 @@
 - **실시간 분석**: `/joint_states` → Jacobian, Manipulability, 조건수, 특이점 종류(손목·팔꿈치·어깨)
 - **웹 대시보드**: 관절 J1~J6 별 위험도(초록 → 노랑 → 빨강), 임계 도달 예상 시간, 벗어나는 방향
 - **RViz 가동성 타원체**와 **CSV 기록·그래프**
+- **C++ 분석 노드**: 같은 분석을 rclcpp·KDL·Eigen 으로 옮긴 판 — `impl:=cpp` 로 바꿔 띄움. 토픽·상태 JSON 이 Python 판과 같고, 시험에서 Python 판 결과와 값을 비교 ([singularity_analysis_cpp/README.md](singularity_analysis_cpp/README.md))
 - **Unity 3D 뷰어**: 같은 분석 결과를 rosbridge 로 받아 Unity 에서 3D 로봇팔·타원체·지표 패널로 표시 ([unity/README.md](unity/README.md)) — ⚠️ 아직 Unity 에디터에서 실행 검증 전
 - **실제 M0609 연동**: 두산 드라이버의 관절값을 읽기만 해서 분석 (로봇에 명령을 보내지 않음)
 - **이론 실험**: 특이점 종류 분류(det J 분해), 속도 명령 폭주 vs 감쇠 최소제곱(DLS)
@@ -18,6 +19,7 @@
 | [docs/theory.md](docs/theory.md) | 이론과 실험: Jacobian·가동성 타원체, 특이점 종류 분류 유도, 근접도 계산, DLS 실험 |
 | [docs/usage.md](docs/usage.md) | 사용법 상세: launch 옵션, 토픽·파라미터, CSV, 개별 스크립트 |
 | [docs/development.md](docs/development.md) | 개발자 문서: 직접 설치, 분석 흐름, 상태 JSON 형식, 테스트·CI |
+| [singularity_analysis_cpp/README.md](singularity_analysis_cpp/README.md) | C++ 분석 노드: 실행, 구조, Python 판과 맞추는 법 |
 | [unity/README.md](unity/README.md) | Unity 3D 뷰어: 여는 법, 화면, 연결 문제 해결 |
 
 ## 빠른 시작
@@ -129,7 +131,7 @@ ros2 launch singularity_analysis analysis.launch.py mode:=real
 
 ## 파일 구성
 
-저장소 하나에 ROS2 패키지 두 개가 들어 있습니다.
+저장소 하나에 ROS2 패키지 세 개가 들어 있습니다.
 
 ```
 singularity_analysis/                  # 저장소 (~/colcon_ws/src 에 clone)
@@ -148,6 +150,10 @@ singularity_analysis/                  # 저장소 (~/colcon_ws/src 에 clone)
     │   ├── plot_ellipsoid.py          #     자세별 타원체 그림
     │   └── velocity_demo.py           #     속도 폭주 vs DLS
     └── test/                          #   테스트 (ROS 없이 실행)
+singularity_analysis_cpp/             # [패키지] 같은 분석 노드의 C++ 판 (rclcpp · KDL · Eigen, launch 에서 impl:=cpp)
+├── src/singularity.cpp               #   공통 계산 (singularity.py 와 같은 식)
+├── src/analyzer_node.cpp             #   실시간 분석 노드 (m0609_ros_analyzer.py 와 같은 토픽·CSV)
+└── test/                             #   gtest: Python 판이 만든 기준값(reference.json)과 비교
 unity/                                 # Unity 3D 뷰어 (ROS 패키지 아님, COLCON_IGNORE)
 ```
 
