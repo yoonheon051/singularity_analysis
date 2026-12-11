@@ -1,0 +1,72 @@
+{
+  "stamp": 1765420000.25,
+  "q": [0.0, -0.2, 1.6, 0.0, 0.12, 0.0],
+  "qdot": [0.0, 0.0, 0.0, 0.0, -0.05, 0.0],
+  "type": "normal",
+  "level": "caution",
+  "risk": 0.6,
+  "dominant": "wrist",
+  "manipulability": 0.0213,
+  "condition_number": 41.7,
+  "sigma_min": 0.0081,
+  "warn_factor": 3.0,
+  "kinds": {
+    "wrist": {
+      "index": 0.18,
+      "limit": 0.1,
+      "proximity": 0.6,
+      "value": 10.37,
+      "value_limit": 5.74,
+      "value_warn": 17.46,
+      "unit": "deg",
+      "rate": -0.05,
+      "eta": 1.6,
+      "escape": {"joint": 5, "direction": 1}
+    },
+    "elbow": {
+      "index": 0.99,
+      "limit": 0.1,
+      "proximity": 0.0,
+      "value": 81.9,
+      "value_limit": 5.74,
+      "value_warn": 17.46,
+      "unit": "deg",
+      "rate": null,
+      "eta": null,
+      "escape": {"joint": 3, "direction": -1}
+    },
+    "shoulder": {
+      "index": 0.52,
+      "limit": 0.05,
+      "proximity": 0.0,
+      "value": 40.5,
+      "value_limit": 3.9,
+      "value_warn": 11.69,
+      "unit": "cm",
+      "rate": null,
+      "eta": null,
+      "escape": null
+    }
+  },
+  "joint_risk": [0.0, 0.0, 0.0, 0.6, 0.6, 0.6],
+  "joint_eta": [null, null, null, 1.6, 1.6, 1.6],
+  "geometry": {
+    "base": [0.0, 0.0, 0.0],
+    "joints": [
+      [0.0, 0.0, 0.135],
+      [0.0, 0.0062, 0.135],
+      [0.081, 0.0062, 0.538],
+      [0.42, 0.0062, 0.40],
+      [0.42, 0.0062, 0.40],
+      [0.5, 0.0062, 0.40]
+    ],
+    "axes": [
+      [0.0, 0.0, 1.0],
+      [0.0, 1.0, 0.0],
+      [0.0, 1.0, 0.0],
+      [0.92, 0.0, -0.38],
+      [0.0, 1.0, 0.0],
+      [0.99, 0.0, -0.12]
+    ]
+  }
+}

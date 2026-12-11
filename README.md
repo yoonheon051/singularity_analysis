@@ -9,6 +9,7 @@
 - **실시간 분석**: `/joint_states` → Jacobian, Manipulability, 조건수, 특이점 종류(손목·팔꿈치·어깨)
 - **웹 대시보드**: 관절 J1~J6 별 위험도(초록 → 노랑 → 빨강), 임계 도달 예상 시간, 벗어나는 방향
 - **RViz 가동성 타원체**와 **CSV 기록·그래프**
+- **Unity 3D 뷰어**: 같은 분석 결과를 rosbridge 로 받아 Unity 에서 3D 로봇팔·타원체·지표 패널로 표시 ([unity/README.md](unity/README.md))
 - **실제 M0609 연동**: 두산 드라이버의 관절값을 읽기만 해서 분석 (로봇에 명령을 보내지 않음)
 - **이론 실험**: 특이점 종류 분류(det J 분해), 속도 명령 폭주 vs 감쇠 최소제곱(DLS)
 
@@ -17,6 +18,7 @@
 | [docs/theory.md](docs/theory.md) | 이론과 실험: Jacobian·가동성 타원체, 특이점 종류 분류 유도, 근접도 계산, DLS 실험 |
 | [docs/usage.md](docs/usage.md) | 사용법 상세: launch 옵션, 토픽·파라미터, CSV, 개별 스크립트 |
 | [docs/development.md](docs/development.md) | 개발자 문서: 직접 설치, 분석 흐름, 상태 JSON 형식, 테스트·CI |
+| [unity/README.md](unity/README.md) | Unity 3D 뷰어: 여는 법, 화면, 연결 문제 해결 |
 
 ## 빠른 시작
 
@@ -55,6 +57,7 @@ flowchart LR
     JS["/joint_states<br/>(슬라이더 또는 실제 로봇)"] --> AN["analyzer"]
     AN -- "/singularity/status (JSON)" --> RB["rosbridge :9090"]
     RB -- WebSocket --> WEB["브라우저 대시보드<br/>http://PC:8080"]
+    RB -- WebSocket --> UNI["Unity 3D 뷰어<br/>(선택, unity/)"]
 ```
 
 launch 가 셋 다 띄우므로 **http://localhost:8080** 만 열면 됩니다. 같은 네트워크의 태블릿·폰에서는 `http://<PC IP>:8080`.
@@ -145,6 +148,7 @@ singularity_analysis/                  # 저장소 (~/colcon_ws/src 에 clone)
     │   ├── plot_ellipsoid.py          #     자세별 타원체 그림
     │   └── velocity_demo.py           #     속도 폭주 vs DLS
     └── test/                          #   테스트 (ROS 없이 실행)
+unity/                                 # Unity 3D 뷰어 (ROS 패키지 아님, COLCON_IGNORE)
 ```
 
 테스트와 CI 는 [개발자 문서](docs/development.md#테스트)를 보세요.
