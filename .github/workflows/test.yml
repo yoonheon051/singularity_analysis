@@ -1,6 +1,7 @@
 # push 할 때마다 테스트 실행 — ROS2 두 버전과 같은 OS·Python 조합에서
 #   Ubuntu 24.04 + Python 3.12 = ROS2 Jazzy,  Ubuntu 22.04 + Python 3.10 = ROS2 Humble
 # - pytest:    ROS 없이 도는 테스트 전부 + 실제 Robotics Toolbox 교차 검증(test_toolbox.py)
+# - unity-core: Unity 뷰어의 순수 C# 코드 시험 (dotnet test)
 # - ros-build: 공식 ROS 컨테이너에서 setup.sh 로 설치·빌드하고, launch 를 띄워 실제로 동작하는지 확인
 #              ROS 패키지를 매번 새로 받아 오래 걸리므로(7~25분) PR 과 main 에 들어갈 때(머지)만, 또는 수동 실행 때만 돈다
 name: tests
@@ -33,6 +34,18 @@ jobs:
         run: python -c "import sys, numpy, roboticstoolbox as rtb; print(sys.version); print('numpy', numpy.__version__, '/ roboticstoolbox', rtb.__version__)"
       - name: Run tests
         run: python -m pytest singularity_analysis/test -v -rs
+
+  unity-core:
+    name: Unity 뷰어 Core (dotnet test)
+    # unity/Assets/SingularityViewer/Core 의 순수 C# 코드 (rosbridge·상태 JSON·좌표 변환). Unity 에디터 없이 돎
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: dotnet test
+        run: dotnet test unity/CoreTests/SingularityViewer.Core.Tests
 
   ros-build:
     name: setup.sh + launch (${{ matrix.ros }})
