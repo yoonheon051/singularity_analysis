@@ -4,6 +4,20 @@
 
 분석 노드가 계산한 결과를 **Unity 로 3D 로 보여 주는 뷰어**입니다. 웹 대시보드와 같은 데이터를 같은 길(rosbridge)로 받습니다.
 
+> ⚠️ **검증 필요 (2026-12 기준)**: 아직 **실제 Unity 에디터에서 열어 보거나 Play·빌드해 보지 않았습니다.**
+> 확인한 것은 Unity 없이 돌릴 수 있는 부분뿐입니다.
+> - `Core/` 순수 C# 코드의 단위 시험 (`dotnet test`, CI 에서도 돎)
+> - 분석 노드 JSON 과의 모양 일치 (`test_unity_contract.py`)
+> - `Runtime/` 스크립트를 UnityEngine 흉내 라이브러리로 컴파일 (문법·타입 확인만)
+>
+> 처음 열 때 남은 확인 항목:
+> - [ ] Unity 6 LTS 에서 프로젝트가 오류 없이 열리고 컴파일되는지 (Console 에 빨간 오류 없음)
+> - [ ] **Singularity → Build Viewer Scene** 으로 장면·재질이 만들어지는지
+> - [ ] Play 했을 때 rosbridge 에 붙어 로봇팔·타원체·정보 패널이 제대로 보이는지 (sim 모드 슬라이더로 움직여 보기)
+> - [ ] 좌표 방향이 RViz 와 같은지 (로봇 앞 = Unity 앞, 위 = 위), 타원체 모양·색이 RViz 와 같은지
+> - [ ] Windows 빌드 exe 가 `--ws=` 주소로 붙는지
+> - [ ] 처음 열 때 생기는 `.meta` 파일과 `ProjectSettings/` 커밋
+
 ```mermaid
 flowchart LR
     R["M0609<br/>(DRL·티치 펜던트·두산 드라이버가 움직임)"] -- "/joint_states" --> AN["analyzer (Python, ROS2)<br/>Jacobian·특이점 계산"]

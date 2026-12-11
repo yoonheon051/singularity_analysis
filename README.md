@@ -9,7 +9,7 @@
 - **실시간 분석**: `/joint_states` → Jacobian, Manipulability, 조건수, 특이점 종류(손목·팔꿈치·어깨)
 - **웹 대시보드**: 관절 J1~J6 별 위험도(초록 → 노랑 → 빨강), 임계 도달 예상 시간, 벗어나는 방향
 - **RViz 가동성 타원체**와 **CSV 기록·그래프**
-- **Unity 3D 뷰어**: 같은 분석 결과를 rosbridge 로 받아 Unity 에서 3D 로봇팔·타원체·지표 패널로 표시 ([unity/README.md](unity/README.md))
+- **Unity 3D 뷰어**: 같은 분석 결과를 rosbridge 로 받아 Unity 에서 3D 로봇팔·타원체·지표 패널로 표시 ([unity/README.md](unity/README.md)) — ⚠️ 아직 Unity 에디터에서 실행 검증 전
 - **실제 M0609 연동**: 두산 드라이버의 관절값을 읽기만 해서 분석 (로봇에 명령을 보내지 않음)
 - **이론 실험**: 특이점 종류 분류(det J 분해), 속도 명령 폭주 vs 감쇠 최소제곱(DLS)
 
