@@ -85,15 +85,22 @@ def build():
     }
 
 
-def same(a, b, tol=1e-9):
-    """숫자는 tol 안에서 같은지 (NumPy·BLAS 버전에 따라 끝자리가 다를 수 있음)"""
+def differences(a, b, path='', tol=1e-9):
+    """a 와 b 가 다른 곳의 경로 목록. 숫자는 절대·상대 오차 tol 안이면 같다고 본다
+    (NumPy·BLAS 버전에 따라 끝자리가 다를 수 있음). 완전히 특이한 자세의 조건수(> 1e12)는 반올림 오차라 값을 보지 않는다."""
     if isinstance(a, dict):
-        return isinstance(b, dict) and list(a) == list(b) and all(same(a[k], b[k], tol) for k in a)
+        if not isinstance(b, dict) or list(a) != list(b):
+            return [f'{path}: 열쇠 {list(a)} / {list(b) if isinstance(b, dict) else b}']
+        return [d for k in a for d in differences(a[k], b[k], f'{path}.{k}', tol)]
     if isinstance(a, list):
-        return isinstance(b, list) and len(a) == len(b) and all(same(x, y, tol) for x, y in zip(a, b))
+        if not isinstance(b, list) or len(a) != len(b):
+            return [f'{path}: 길이']
+        return [d for i, (x, y) in enumerate(zip(a, b)) for d in differences(x, y, f'{path}[{i}]', tol)]
     if isinstance(a, float) and isinstance(b, (int, float)) and not isinstance(b, bool):
-        return abs(a - b) <= tol * max(1.0, abs(a))
-    return a == b
+        if path.endswith('condition_number') and a > 1e12 and b > 1e12:
+            return []
+        return [] if abs(a - b) <= tol * max(1.0, abs(a)) else [f'{path}: {a!r} / {b!r}']
+    return [] if a == b else [f'{path}: {a!r} / {b!r}']
 
 
 def main():
@@ -105,8 +112,10 @@ def main():
     if args.check:
         with open(OUT, encoding='utf-8') as f:
             old = json.load(f)
-        if not same(old, json.loads(text)):
-            sys.exit(f'{OUT} 가 Python 판 결과와 다릅니다. make_reference.py 로 다시 만드세요.')
+        diff = differences(old, json.loads(text))
+        if diff:
+            print('\n'.join(diff[:20]))
+            sys.exit(f'{OUT} 가 Python 판 결과와 다릅니다 ({len(diff)}곳). make_reference.py 로 다시 만드세요.')
         print('reference.json 이 Python 판 결과와 같습니다')
         return
     with open(OUT, 'w', encoding='utf-8', newline='\n') as f:
