@@ -86,7 +86,8 @@ if [[ -f install/setup.bash ]] && ! grep -q "/opt/ros/${ROS_DISTRO}" install/set
   echo "다른 ROS 버전으로 빌드된 결과가 있어 ${WS}/build, install, log 를 지우고 다시 빌드합니다."
   rm -rf build install log
 fi
-colcon build --packages-up-to singularity_analysis
+# singularity_analysis_cpp: 같은 분석 노드의 C++ 판 (launch 에서 impl:=cpp)
+colcon build --packages-up-to singularity_analysis singularity_analysis_cpp
 
 # ---------------------------------------------------------------- 5. env.sh
 step "5/5 env.sh 만들기"
@@ -114,4 +115,5 @@ step "완료"
 echo "새 터미널마다:  source ${WS}/env.sh"
 echo "시뮬레이션:     ros2 launch singularity_analysis analysis.launch.py"
 echo "실제 로봇:      ros2 launch singularity_analysis analysis.launch.py mode:=real"
+echo "C++ 분석 노드:  ros2 launch singularity_analysis analysis.launch.py impl:=cpp"
 echo "대시보드:       http://localhost:8080"

@@ -27,6 +27,7 @@ ros2 launch singularity_analysis analysis.launch.py [옵션:=값 ...]
 | `dashboard:=` | `true` | rosbridge + 대시보드 웹 서버 실행 |
 | `dashboard_port:=` / `rosbridge_port:=` | `8080` / `9090` | 웹 페이지 / WebSocket 포트 |
 | `status_rate_hz:=` | `15.0` | 대시보드 갱신 빈도 (0 이하면 관절 메시지마다) |
+| `impl:=` | `python` | 분석 노드 구현. `cpp` 이면 C++ 판([singularity_analysis_cpp](../singularity_analysis_cpp/README.md)). 토픽·JSON·CSV·파라미터는 같음 |
 
 - 그리퍼 모델이어도 분석은 팔 6축(base_link → link_6)만 대상으로 하고, 관절값은 이름(`joint_1`~`joint_6`)으로 찾습니다. 순서가 섞여 있거나 그리퍼 관절이 같이 와도 됩니다.
 - `mode:=real` 에서는 관절 슬라이더와 이 패키지의 robot_state_publisher·RViz 를 띄우지 않고(드라이버가 맡음), 분석 모델은 `my_robot_description/urdf/<model>.urdf.xacro` 에서 직접 읽습니다.
