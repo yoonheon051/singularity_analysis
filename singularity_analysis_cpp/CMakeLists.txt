@@ -41,7 +41,11 @@ add_executable(analyzer src/analyzer_node.cpp)
 target_link_libraries(analyzer singularity_core)
 ament_target_dependencies(analyzer rclcpp std_msgs sensor_msgs visualization_msgs)
 
-install(TARGETS singularity_core analyzer
+# 계산 시간 재기 (benchmark/compare.sh 가 Python 판과 비교)
+add_executable(bench_analysis benchmark/bench_cpp.cpp)
+target_link_libraries(bench_analysis singularity_core)
+
+install(TARGETS singularity_core analyzer bench_analysis
   ARCHIVE DESTINATION lib
   LIBRARY DESTINATION lib
   RUNTIME DESTINATION lib/${PROJECT_NAME}

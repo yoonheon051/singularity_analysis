@@ -99,7 +99,7 @@ jobs:
       - name: 셸 스크립트 검사 (shellcheck)
         run: |
           apt-get update -qq && apt-get install -y -qq shellcheck >/dev/null
-          shellcheck -S warning setup.sh .github/scripts/*.sh
+          shellcheck -S warning setup.sh .github/scripts/*.sh singularity_analysis_cpp/benchmark/*.sh
       - name: setup.sh (사용자와 같은 방식으로 ~/colcon_ws/src 에 두고 실행)
         run: |
           mkdir -p ~/colcon_ws/src
@@ -109,3 +109,5 @@ jobs:
         run: ~/colcon_ws/src/singularity_analysis/.github/scripts/ros_smoke_test.sh ~/colcon_ws python
       - name: launch 실행 확인 (C++ 분석 노드, impl:=cpp)
         run: ~/colcon_ws/src/singularity_analysis/.github/scripts/ros_smoke_test.sh ~/colcon_ws cpp
+      - name: 계산 시간 비교 (Python vs C++, 결과는 작업 요약에)
+        run: ~/colcon_ws/src/singularity_analysis/singularity_analysis_cpp/benchmark/compare.sh ~/colcon_ws
