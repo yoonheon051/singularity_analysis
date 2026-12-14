@@ -13,6 +13,7 @@
 - **Unity 3D 뷰어**: 같은 분석 결과를 rosbridge 로 받아 Unity 에서 3D 로봇팔·타원체·지표 패널로 표시 ([unity/README.md](unity/README.md)) — ⚠️ 아직 Unity 에디터에서 실행 검증 전
 - **실제 M0609 연동**: 두산 드라이버의 관절값을 읽기만 해서 분석 (로봇에 명령을 보내지 않음)
 - **이론 실험**: 특이점 종류 분류(det J 분해), 속도 명령 폭주 vs 감쇠 최소제곱(DLS)
+- **특이점 회피 컨트롤러**: 분석에서 한 걸음 더 — 말단 속도 명령을 DLS 와 특이점 지표 감속으로 바꿔, 위험한 방향만 막고 움직이는 ros2_control 컨트롤러(C++) ([singularity_avoidance_controller/README.md](singularity_avoidance_controller/README.md)) — ⚠️ 모의 하드웨어까지만 확인, 실제 로봇 검증 전
 
 | 문서 | 내용 |
 |---|---|
@@ -21,6 +22,7 @@
 | [docs/development.md](docs/development.md) | 개발자 문서: 직접 설치, 분석 흐름, 상태 JSON 형식, 테스트·CI |
 | [singularity_analysis_cpp/README.md](singularity_analysis_cpp/README.md) | C++ 분석 노드: 실행, 구조, Python 판과 맞추는 법 |
 | [unity/README.md](unity/README.md) | Unity 3D 뷰어: 여는 법, 화면, 연결 문제 해결 |
+| [singularity_avoidance_controller/README.md](singularity_avoidance_controller/README.md) | 특이점 회피 컨트롤러: 원리, 모의 하드웨어 데모, 실제 로봇에 붙이는 순서, 확인 상태 |
 
 ## 빠른 시작
 
@@ -131,7 +133,7 @@ ros2 launch singularity_analysis analysis.launch.py mode:=real
 
 ## 파일 구성
 
-저장소 하나에 ROS2 패키지 세 개가 들어 있습니다.
+저장소 하나에 ROS2 패키지 네 개가 들어 있습니다.
 
 ```
 singularity_analysis/                  # 저장소 (~/colcon_ws/src 에 clone)
@@ -154,6 +156,11 @@ singularity_analysis_cpp/             # [패키지] 같은 분석 노드의 C++ 
 ├── src/singularity.cpp               #   공통 계산 (singularity.py 와 같은 식)
 ├── src/analyzer_node.cpp             #   실시간 분석 노드 (m0609_ros_analyzer.py 와 같은 토픽·CSV)
 └── test/                             #   gtest: Python 판이 만든 기준값(reference.json)과 비교
+singularity_avoidance_controller/     # [패키지] 특이점 회피 ros2_control 컨트롤러 (C++)
+├── src/avoidance.cpp                 #   DLS · 지표 감속 · 관절 한계 (ROS 와 무관한 계산)
+├── src/singularity_avoidance_controller.cpp  # 컨트롤러 플러그인
+├── launch/mock_demo.launch.py        #   로봇 없이 모의 하드웨어로 띄우기
+└── test/                             #   gtest: 분석 패키지와 같은 값, 특이점을 지나는 경로 닫힌 루프 시뮬레이션
 unity/                                 # Unity 3D 뷰어 (ROS 패키지 아님, COLCON_IGNORE)
 ```
 

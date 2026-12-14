@@ -48,7 +48,7 @@ ament_target_dependencies(avoidance_core PUBLIC orocos_kdl kdl_parser)
 
 # ros2_control 컨트롤러 플러그인
 add_library(${PROJECT_NAME} SHARED src/singularity_avoidance_controller.cpp)
-target_link_libraries(${PROJECT_NAME} avoidance_core)
+target_link_libraries(${PROJECT_NAME} PUBLIC avoidance_core)
 ament_target_dependencies(${PROJECT_NAME} PUBLIC ${DEPS})
 pluginlib_export_plugin_description_file(controller_interface singularity_avoidance_controller.xml)
 
