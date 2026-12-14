@@ -165,11 +165,14 @@ flowchart TB
 The `velocity_demo` scenario (end-effector orientation fixed, 25 cm straight down at 5 cm/s, a path through the wrist singularity), integrated in closed loop with this controller's math.
 CI recomputes it on every run and writes the table to the job summary (`ros2 run singularity_avoidance_controller line_through_singularity <URDF>`).
 
-| Method | Joint speed | Wrist singularity |
-|---|---|---|
-| Inverse $J^{-1}$ | blows up to thousands of rad/s | passes through |
-| DLS only | below 1 rad/s | **still passes through** (q5 crosses 0 and flips) |
-| DLS + index damping (this controller) | within the speed limits | **stops in front of the boundary (index 0.10)** — gives up the path in that direction |
+| Method | Max joint speed | Max path error | Min wrist index | Final q5 |
+|---|---|---|---|---|
+| Inverse $J^{-1}$ | **5,558 rad/s** (blow-up) | 0.63 mm | 0.0000 | −0.336 rad (passes through) |
+| DLS only | 0.21 rad/s | 0.49 mm | 0.0000 | −0.335 rad (**still passes through**) |
+| DLS + index damping (this controller) | 0.21 rad/s | 47.3 mm | **0.1000** | **+0.100 rad (stops at the boundary)** |
+
+The inverse and DLS values match the Python `velocity_demo` results. This controller stops moving in that direction as soon as the wrist index reaches the 0.10 boundary, and the path it can no longer follow shows up as error (47 mm).
+The CI run on mock hardware with the same command (5 cm/s down for 6 s) stopped at the same place: minimum wrist index 0.1000, final q5 = +0.100 rad.
 
 ## Running
 

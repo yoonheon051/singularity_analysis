@@ -20,13 +20,24 @@ echo "== 1. 시스템 python3 로 Toolbox 불러오기"
 python3 -c "import roboticstoolbox as rtb, numpy; print('roboticstoolbox', rtb.__version__, '/ numpy', numpy.__version__)"
 
 echo "== 2. launch (mode:=real impl:=${IMPL}: 분석 노드 + rosbridge + 대시보드)"
-ros2 launch singularity_analysis analysis.launch.py mode:=real impl:="$IMPL" results_dir:="$RESULTS" status_rate_hz:=0.0 >"$LOG" 2>&1 &
+setsid ros2 launch singularity_analysis analysis.launch.py mode:=real impl:="$IMPL" results_dir:="$RESULTS" status_rate_hz:=0.0 >"$LOG" 2>&1 &
 LAUNCH=$!
 PUB=""
+# 비대화형 bash 의 백그라운드 프로세스는 SIGINT 를 무시하므로 INT 로는 launch 가 끝나지 않는다 (CI 가 6시간 멈췄던 원인).
+# setsid 로 따로 띄운 프로세스 그룹 전체에 TERM 을 보내고, 20초 안에 안 끝나면 KILL 한다
+stop_group() {
+  local pid="$1"
+  kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
+  for _ in $(seq 20); do
+    kill -0 "$pid" 2>/dev/null || break
+    sleep 1
+  done
+  kill -KILL -- "-$pid" 2>/dev/null || kill -KILL "$pid" 2>/dev/null || true
+  wait "$pid" 2>/dev/null || true
+}
 cleanup() {
   [[ -n "$PUB" ]] && kill "$PUB" 2>/dev/null || true
-  kill -INT "$LAUNCH" 2>/dev/null || true
-  wait "$LAUNCH" 2>/dev/null || true   # 다음 실행이 같은 포트(8080·9090)를 쓰므로 끝날 때까지 기다림
+  stop_group "$LAUNCH"   # 다음 실행이 같은 포트(8080·9090)를 쓰므로 끝날 때까지 기다림
   echo "---- launch 로그 (끝부분) ----"
   tail -n 40 "$LOG" || true
 }

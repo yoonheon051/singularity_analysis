@@ -89,12 +89,14 @@ jobs:
             ros2 run singularity_avoidance_controller line_through_singularity my_robot_description/urdf/m0609.urdf.xacro
           } | tee -a "$GITHUB_STEP_SUMMARY"
       - name: 회피 컨트롤러를 모의 하드웨어에서 돌려 보기 (ros2_control)
+        timeout-minutes: 10
         run: .github/scripts/controller_smoke_test.sh "$GITHUB_WORKSPACE"
 
   ros-build:
     name: setup.sh + launch (${{ matrix.ros }})
     if: github.event_name != 'push' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 60   # 멈추면 6시간을 기다리지 않게
     container: ros:${{ matrix.ros }}     # jazzy = Ubuntu 24.04, humble = Ubuntu 22.04
     strategy:
       fail-fast: false

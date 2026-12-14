@@ -16,11 +16,22 @@ source "$WS/install/setup.bash"
 set -u
 
 echo "== 1. launch (모의 하드웨어 + controller_manager + 회피 컨트롤러, 화면 없이)"
-ros2 launch singularity_avoidance_controller mock_demo.launch.py rviz:=false >"$LOG" 2>&1 &
+setsid ros2 launch singularity_avoidance_controller mock_demo.launch.py rviz:=false >"$LOG" 2>&1 &
 LAUNCH=$!
+# 비대화형 bash 의 백그라운드 프로세스는 SIGINT 를 무시하므로 INT 로는 launch 가 끝나지 않는다 (CI 가 6시간 멈췄던 원인).
+# setsid 로 따로 띄운 프로세스 그룹 전체에 TERM 을 보내고, 20초 안에 안 끝나면 KILL 한다
+stop_group() {
+  local pid="$1"
+  kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
+  for _ in $(seq 20); do
+    kill -0 "$pid" 2>/dev/null || break
+    sleep 1
+  done
+  kill -KILL -- "-$pid" 2>/dev/null || kill -KILL "$pid" 2>/dev/null || true
+  wait "$pid" 2>/dev/null || true
+}
 cleanup() {
-  kill -INT "$LAUNCH" 2>/dev/null || true
-  wait "$LAUNCH" 2>/dev/null || true
+  stop_group "$LAUNCH"
   echo "---- launch 로그 (끝부분) ----"
   tail -n 60 "$LOG" || true
 }
