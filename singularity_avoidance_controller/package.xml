@@ -1,0 +1,44 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>singularity_avoidance_controller</name>
+  <version>0.1.0</version>
+  <description>M0609 특이점 회피 ros2_control 컨트롤러. 말단 속도 명령을 감쇠 최소제곱(DLS)과 특이점 지표 감속으로 관절 명령으로 바꾼다</description>
+  <maintainer email="yoonheon051@users.noreply.github.com">yoonheon051</maintainer>
+  <license>TODO: License declaration</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <buildtool_depend>eigen3_cmake_module</buildtool_depend>
+
+  <depend>controller_interface</depend>
+  <depend>hardware_interface</depend>
+  <depend>pluginlib</depend>
+  <depend>rclcpp</depend>
+  <depend>rclcpp_lifecycle</depend>
+  <depend>realtime_tools</depend>
+  <depend>geometry_msgs</depend>
+  <depend>std_msgs</depend>
+  <depend>kdl_parser</depend>
+  <depend>orocos_kdl_vendor</depend>
+  <depend>urdf</depend>
+  <depend>ament_index_cpp</depend>
+  <build_depend>eigen</build_depend>
+  <build_export_depend>eigen</build_export_depend>
+
+  <!-- urdf_file 로 .xacro 를 주면 xacro 명령으로 처리. 모의 하드웨어 데모(launch/mock_demo.launch.py) 실행용 -->
+  <exec_depend>xacro</exec_depend>
+  <exec_depend>my_robot_description</exec_depend>
+  <exec_depend>controller_manager</exec_depend>
+  <exec_depend>joint_state_broadcaster</exec_depend>
+  <exec_depend>robot_state_publisher</exec_depend>
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+
+  <test_depend>ament_cmake_gtest</test_depend>
+  <!-- 지표·Jacobian 이 분석 패키지(C++ 판)와 같은지 비교 -->
+  <test_depend>singularity_analysis_cpp</test_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

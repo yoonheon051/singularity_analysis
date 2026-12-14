@@ -80,6 +80,7 @@ flowchart TD
 | 실시간 노드 | `m0609_ros_analyzer.py` | 구독·CSV·토픽·마커 |
 | 대시보드 | `dashboard/index.html`, `dashboard_server.py` | 외부 라이브러리 없는 HTML + 표준 라이브러리 HTTP 서버, rosbridge WebSocket 직접 사용 |
 | 그래프·데모 | `visualize_results.py`, `plot_ellipsoid.py`, `velocity_demo.py`, `calculate_jacobian.py` | |
+| C++ 분석 노드 | `singularity_analysis_cpp/` | 같은 식을 Eigen 으로, 기구학은 KDL. [README](../singularity_analysis_cpp/README.md) |
 
 ## /singularity/status 형식
 
@@ -122,6 +123,7 @@ colcon test --packages-select singularity_analysis && colcon test-result --verbo
 | `test_analyzer.py` | 그리퍼 URDF 로 6축 모델 생성, 관절을 이름으로 찾기, CSV 기록·flush·닫기, 지표 토픽 = CSV, 타원체 마커, 종류가 바뀔 때만 경고, 잘못된 URDF 처리 |
 | `test_scripts.py` | `visualize_results`, `calculate_jacobian`, `plot_ellipsoid`, `velocity_demo` 가 끝까지 돌고 결과 파일을 남기는지 |
 | `test_dashboard.py` | 물리량·근접도·도달 예상 시간·벗어나는 방향, 기울기 vs 중앙 차분, 상태 JSON 에 inf 가 없는지, `/singularity/status` 빈도 제한·관절 속도 추정, 관절별 위험도, 로봇팔 그림용 기하, 실제 로봇 파라미터, 대시보드 웹 서버 |
+| `singularity_analysis_cpp/test/test_singularity.cpp` | C++ 판 (gtest, `colcon test --packages-select singularity_analysis_cpp`): 12개 자세에서 Jacobian·지표·타원체·기울기·`/singularity/status` 전체가 Python 판 기준값(`reference.json`)과 같은지 |
 | `test_toolbox.py` | **실제 Robotics Toolbox** 와 교차 검증: fkine·Jacobian·분석 결과가 `ReferenceRobot` 과 같은지, 원본 URDF 의 끝 링크가 둘인지, RG2 xacro, [이론 문서](theory.md#속도-명령-폭주와-감쇠-최소제곱-dls)의 DLS 숫자 재현. Toolbox 가 없으면 건너뜀 |
 
 ## 자동 테스트 (GitHub Actions)
@@ -131,6 +133,9 @@ colcon test --packages-select singularity_analysis && colcon test-result --verbo
 | 작업 | 언제 | 내용 |
 |---|---|---|
 | pytest | push, PR 마다 | Ubuntu 24.04 + Python 3.12(Jazzy), Ubuntu 22.04 + Python 3.10(Humble) 에서 Toolbox 까지 설치해 전체 테스트 |
-| setup.sh + launch | PR, main 머지 | 공식 ROS 컨테이너(`ros:jazzy`, `ros:humble`)에서 shellcheck → `setup.sh` 로 설치·빌드 → `analysis.launch.py mode:=real` 을 띄워 `/singularity/status`, CSV, 대시보드(8080), rosbridge(9090) 확인 (`.github/scripts/ros_smoke_test.sh`) |
+| pytest (이어서) | push, PR 마다 | `make_reference.py --check`: C++ 시험 기준값이 지금 Python 판 결과와 같은지 (Python 식을 바꾸면 기준값을 다시 만들라고 실패) |
+| unity-core | push, PR 마다 | Unity 뷰어 Core 의 순수 C# 코드 (`dotnet test`) |
+| cpp | push, PR 마다 | `ros:jazzy`, `ros:humble` 컨테이너에서 `singularity_analysis_cpp` 빌드 + gtest |
+| setup.sh + launch | PR, main 머지 | 공식 ROS 컨테이너(`ros:jazzy`, `ros:humble`)에서 shellcheck → `setup.sh` 로 설치·빌드 → `analysis.launch.py mode:=real` 을 Python 노드와 C++ 노드(`impl:=cpp`)로 한 번씩 띄워 `/singularity/status`, CSV, 대시보드(8080), rosbridge(9090) 확인 (`.github/scripts/ros_smoke_test.sh`) |
 
 결과는 README 맨 위 배지와 저장소의 **Actions** 탭에서 볼 수 있습니다.

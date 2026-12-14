@@ -1,0 +1,29 @@
+<?xml version="1.0"?>
+<!-- 로봇 없이 컨트롤러를 돌려 보는 M0609 모델: my_robot_description 의 M0609 + ros2_control 모의 하드웨어
+     (mock_components/GenericSystem: 위치 명령을 그대로 관절 위치로 돌려줌)
+     시작 자세는 velocity_demo 와 같은 (0, -0.3, 1.2, 0, 0.3, 0) — 아래로 움직이면 손목 특이점(q5 = 0)으로 다가감 -->
+<robot name="m0609" xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <xacro:include filename="$(find my_robot_description)/urdf/m0609.urdf.xacro"/>
+
+  <xacro:macro name="mock_joint" params="name initial">
+    <joint name="${name}">
+      <command_interface name="position"/>
+      <state_interface name="position">
+        <param name="initial_value">${initial}</param>
+      </state_interface>
+      <state_interface name="velocity"/>
+    </joint>
+  </xacro:macro>
+
+  <ros2_control name="m0609_mock" type="system">
+    <hardware>
+      <plugin>mock_components/GenericSystem</plugin>
+    </hardware>
+    <xacro:mock_joint name="joint_1" initial="0.0"/>
+    <xacro:mock_joint name="joint_2" initial="-0.3"/>
+    <xacro:mock_joint name="joint_3" initial="1.2"/>
+    <xacro:mock_joint name="joint_4" initial="0.0"/>
+    <xacro:mock_joint name="joint_5" initial="0.3"/>
+    <xacro:mock_joint name="joint_6" initial="0.0"/>
+  </ros2_control>
+</robot>

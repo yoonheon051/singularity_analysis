@@ -1,0 +1,36 @@
+// 로봇 없이 회피 계산을 닫힌 루프로 돌려 보는 시뮬레이션 — singularity_analysis 의 velocity_demo.py 와 같은 상황
+//   시작 자세 (0, -0.3, 1.2, 0, 0.3, 0) 에서 말단 방향은 그대로 두고 아래로 25 cm 를 5 cm/s 로 직선 이동.
+//   이 경로는 q5 를 0 쪽으로 끌고 가서 손목 특이점을 지나간다.
+//   매 순간 ẋ = 경로 속도 + 5 × (위치·자세 오차) 를 관절 속도로 바꿔 적분한다 (2 ms 간격).
+#pragma once
+
+#include <string>
+
+#include "singularity_avoidance_controller/arm_kinematics.hpp"
+#include "singularity_avoidance_controller/avoidance.hpp"
+
+namespace singularity_avoidance
+{
+
+enum class Method { kInverse, kAvoidance };
+
+struct LineSimResult
+{
+  double max_joint_speed = 0;     // rad/s
+  double max_position_error = 0;  // mm
+  double final_position_error = 0;  // mm
+  double max_rotation_error = 0;  // deg
+  Indices min_index{1e9, 1e9, 1e9};
+  double final_q5 = 0;            // rad
+  double max_lambda = 0;
+  int steps = 0;
+};
+
+/// kInverse: q̇ = J⁻¹ ẋ (속도 제한 없음).  kAvoidance: step() 에 params 를 그대로 씀
+LineSimResult simulate_line(ArmKinematics & kin, Method method, const Params & params,
+  double distance = 0.25, double duration = 5.0, double dt = 0.002, double gain = 5.0);
+
+/// M0609 URDF 관절 속도 한계 (rad/s)
+Vector6d m0609_velocity_limits();
+
+}  // namespace singularity_avoidance
