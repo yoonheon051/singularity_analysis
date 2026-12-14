@@ -1,0 +1,39 @@
+# 특이점 회피 컨트롤러 설정 (모의 하드웨어 데모 기준. 실제 로봇은 README 의 '실제 로봇에 붙이기' 참고)
+controller_manager:
+  ros__parameters:
+    update_rate: 500   # Hz
+
+    joint_state_broadcaster:
+      type: joint_state_broadcaster/JointStateBroadcaster
+
+    singularity_avoidance_controller:
+      type: singularity_avoidance_controller/SingularityAvoidanceController
+
+singularity_avoidance_controller:
+  ros__parameters:
+    joints: [joint_1, joint_2, joint_3, joint_4, joint_5, joint_6]
+    command_interface: position        # position: q_cmd += q̇·dt 로 위치 명령 / velocity: q̇ 그대로
+    # 로봇 모델: robot_description 매개변수 → urdf_file → controller_manager 의 모델 (Jazzy 부터) 순서로 찾음
+    urdf_file: package://singularity_avoidance_controller/urdf/m0609_mock.urdf.xacro
+    end_link: link_6                   # 명령 Twist 의 기준점 (좌표계는 루트 링크 base_link)
+    wrist_link: link_5                 # 손목 중심
+    command_timeout: 0.2               # s. 이 시간 동안 새 명령이 없으면 멈춤
+    state_publish_rate: 50.0           # Hz. ~/state
+
+    # 1. 감쇠 최소제곱 (velocity_demo 기본값과 같음)
+    dls_epsilon: 0.05
+    dls_lambda_max: 0.05
+
+    # 2. 특이점 지표 감속
+    avoid: [wrist, elbow, shoulder]
+    stop_indices: [0.10, 0.10, 0.05]   # [손목, 팔꿈치, 어깨] 이 아래로 들어가지 않음 (분석 대시보드의 '특이점 근처' 경계)
+    influence_factor: 3.0              # stop × 3 부터 감속 (대시보드 근접도 0% 지점)
+    damper_gain: 2.0                   # 1/s
+    escape_gain: 0.0                   # 0: 경계 안쪽에서 스스로 움직이지 않음
+
+    # 3~5. 관절 한계
+    # max_joint_velocity: [0.6, 0.6, 0.8, 1.0, 1.0, 1.0]   # 직접 줄 때 (rad/s). 없으면 URDF 한계 × velocity_limit_factor
+    velocity_limit_factor: 0.25
+    position_margin: 0.05              # rad
+    position_gain: 10.0                # 1/s
+    max_joint_acceleration: 5.0        # rad/s². 0 이면 끔

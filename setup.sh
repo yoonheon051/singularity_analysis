@@ -87,7 +87,8 @@ if [[ -f install/setup.bash ]] && ! grep -q "/opt/ros/${ROS_DISTRO}" install/set
   rm -rf build install log
 fi
 # singularity_analysis_cpp: 같은 분석 노드의 C++ 판 (launch 에서 impl:=cpp)
-colcon build --packages-up-to singularity_analysis singularity_analysis_cpp
+# singularity_avoidance_controller: 특이점 회피 ros2_control 컨트롤러
+colcon build --packages-up-to singularity_analysis singularity_analysis_cpp singularity_avoidance_controller
 
 # ---------------------------------------------------------------- 5. env.sh
 step "5/5 env.sh 만들기"

@@ -1,0 +1,9 @@
+<library path="singularity_avoidance_controller">
+  <class name="singularity_avoidance_controller/SingularityAvoidanceController"
+         type="singularity_avoidance_controller::SingularityAvoidanceController"
+         base_class_type="controller_interface::ControllerInterface">
+    <description>
+      말단 속도(Twist) 명령을 받아 감쇠 최소제곱(DLS)과 특이점 지표 감속으로 특이점을 피하며 관절 명령을 내는 컨트롤러 (M0609)
+    </description>
+  </class>
+</library>

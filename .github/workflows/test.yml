@@ -3,6 +3,7 @@
 # - pytest:    ROS 없이 도는 테스트 전부 + 실제 Robotics Toolbox 교차 검증(test_toolbox.py)
 # - unity-core: Unity 뷰어의 순수 C# 코드 시험 (dotnet test)
 # - cpp:       C++ 분석 노드(singularity_analysis_cpp)를 ROS 컨테이너에서 빌드하고 gtest (Python 판 기준값과 비교)
+#              + 특이점 회피 컨트롤러(singularity_avoidance_controller) 빌드·gtest·모의 하드웨어에서 실제로 돌려 보기
 # - ros-build: 공식 ROS 컨테이너에서 setup.sh 로 설치·빌드하고, launch 를 띄워 실제로 동작하는지 확인
 #              ROS 패키지를 매번 새로 받아 오래 걸리므로(7~25분) PR 과 main 에 들어갈 때(머지)만, 또는 수동 실행 때만 돈다
 name: tests
@@ -51,7 +52,7 @@ jobs:
         run: dotnet test unity/CoreTests/SingularityViewer.Core.Tests
 
   cpp:
-    name: C++ 분석 노드 빌드 + gtest (${{ matrix.ros }})
+    name: C++ 분석 노드 · 회피 컨트롤러 빌드 + gtest (${{ matrix.ros }})
     runs-on: ubuntu-latest
     container: ros:${{ matrix.ros }}
     strategy:
@@ -69,16 +70,26 @@ jobs:
         run: |
           apt-get update -qq
           rosdep update --rosdistro "$ROS_DISTRO" -q
-          rosdep install -i -y -q --from-paths singularity_analysis_cpp my_robot_description --rosdistro "$ROS_DISTRO"
+          rosdep install -i -y -q --from-paths singularity_analysis_cpp singularity_avoidance_controller my_robot_description --rosdistro "$ROS_DISTRO"
       - name: colcon build
         run: |
           source /opt/ros/$ROS_DISTRO/setup.bash
-          colcon build --packages-up-to singularity_analysis_cpp --event-handlers console_cohesion+
+          colcon build --packages-up-to singularity_analysis_cpp singularity_avoidance_controller --event-handlers console_cohesion+
       - name: colcon test (gtest)
         run: |
           source /opt/ros/$ROS_DISTRO/setup.bash
-          colcon test --packages-select singularity_analysis_cpp --event-handlers console_direct+
+          colcon test --packages-select singularity_analysis_cpp singularity_avoidance_controller --event-handlers console_direct+
           colcon test-result --verbose
+      - name: 회피 컨트롤러 시뮬레이션 표 (작업 요약에)
+        run: |
+          source /opt/ros/$ROS_DISTRO/setup.bash
+          source install/setup.bash
+          {
+            echo "### 손목 특이점을 지나가는 직선 경로 (${{ matrix.ros }})"
+            ros2 run singularity_avoidance_controller line_through_singularity my_robot_description/urdf/m0609.urdf.xacro
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: 회피 컨트롤러를 모의 하드웨어에서 돌려 보기 (ros2_control)
+        run: .github/scripts/controller_smoke_test.sh "$GITHUB_WORKSPACE"
 
   ros-build:
     name: setup.sh + launch (${{ matrix.ros }})
