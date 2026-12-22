@@ -1,4 +1,4 @@
-// 특이점 분석 계산 — Python 판 singularity_analysis/singularity.py 를 C++ (Eigen) 로 옮긴 것.
+// 특이점 분석 계산 — Python 판 singularity_analysis/singularity.py · status.py 를 C++ (Eigen) 로 옮긴 것.
 // 식과 상수는 Python 판과 같다. 유도는 docs/theory.md, 같은 값이 나오는지는 test/test_singularity.cpp 가
 // Python 판이 만든 기준값(test/reference.json)과 비교해서 확인한다.
 #pragma once
@@ -18,7 +18,7 @@
 namespace singularity
 {
 
-// ---- 상수 (singularity.py 와 같음) ----
+// ---- 상수 (singularity.py · status.py 와 같음) ----
 inline const std::vector<std::string> kJointNames = {"joint_1", "joint_2", "joint_3", "joint_4", "joint_5", "joint_6"};
 inline const std::vector<std::string> kLinkNames = {"link_1", "link_2", "link_3", "link_4", "link_5", "link_6"};
 inline const std::string kWristLink = "link_5";   // 손목 중심 (joint_4·joint_5 원점이 같은 점)
@@ -79,7 +79,7 @@ std::optional<std::pair<int, int>> escape_direction(const Eigen::VectorXd & grad
 
 /// 대시보드 로봇팔 그림용 관절 원점·회전축. link_1~link_6 이 없으면 null
 Json arm_geometry(const Kinematics & kin, const Eigen::VectorXd & q, const Eigen::MatrixXd & J);
-/// /singularity/status JSON (singularity.py build_status 와 같은 열쇠·값)
+/// /singularity/status JSON (status.py build_status 와 같은 열쇠·값)
 Json build_status(const Analysis & a, const Eigen::VectorXd & q, const std::optional<Eigen::VectorXd> & qdot,
   const std::optional<Gradient> & grad, std::optional<double> stamp, double warn_factor, const Json & geometry);
 

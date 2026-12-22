@@ -12,7 +12,8 @@ import time
 import numpy as np
 
 from singularity_analysis import singularity as sg
-from singularity_analysis.calculate_jacobian import load_robot
+from singularity_analysis import status as st
+from singularity_analysis.robot_model import load_robot
 
 POSES = [
     [0, -0.3, 1.2, 0, 1.0, 0],
@@ -41,24 +42,24 @@ def main():
     robot = load_robot(sys.argv[1])
     poses = [np.array(p, dtype=float) for p in POSES]
     pre = [sg.analyze(robot, q) for q in poses]
-    pre_grad = [sg.index_gradient(robot, q, base=a['indices']) for q, a in zip(poses, pre)]
-    pre_geom = [sg.arm_geometry(robot, q, J=a['J']) for q, a in zip(poses, pre)]
+    pre_grad = [st.index_gradient(robot, q, base=a['indices']) for q, a in zip(poses, pre)]
+    pre_geom = [st.arm_geometry(robot, q, J=a['J']) for q, a in zip(poses, pre)]
 
     def total(i):
         q = poses[i]
         a = sg.analyze(robot, q)
-        grad = sg.index_gradient(robot, q, base=a['indices'])
-        geom = sg.arm_geometry(robot, q, J=a['J'])
-        return json.dumps(sg.build_status(a, q, qdot=QDOT, grad=grad, stamp=1.0, geometry=geom), allow_nan=False)
+        grad = st.index_gradient(robot, q, base=a['indices'])
+        geom = st.arm_geometry(robot, q, J=a['J'])
+        return json.dumps(st.build_status(a, q, qdot=QDOT, grad=grad, stamp=1.0, geometry=geom), allow_nan=False)
 
     result = {
         'impl': 'python',
         'iterations': iters * len(poses),
         'analyze_us': time_us(iters, lambda i: sg.analyze(robot, poses[i]), poses),
-        'gradient_us': time_us(iters, lambda i: sg.index_gradient(robot, poses[i], base=pre[i]['indices']), poses),
-        'geometry_us': time_us(iters, lambda i: sg.arm_geometry(robot, poses[i], J=pre[i]['J']), poses),
+        'gradient_us': time_us(iters, lambda i: st.index_gradient(robot, poses[i], base=pre[i]['indices']), poses),
+        'geometry_us': time_us(iters, lambda i: st.arm_geometry(robot, poses[i], J=pre[i]['J']), poses),
         'status_us': time_us(iters, lambda i: json.dumps(
-            sg.build_status(pre[i], poses[i], qdot=QDOT, grad=pre_grad[i], stamp=1.0, geometry=pre_geom[i]),
+            st.build_status(pre[i], poses[i], qdot=QDOT, grad=pre_grad[i], stamp=1.0, geometry=pre_geom[i]),
             allow_nan=False), poses),
         'total_us': time_us(iters, total, poses),
     }

@@ -1,5 +1,5 @@
 """
-C++ 판 시험용 기준값 만들기: Python 판(singularity.py)으로 여러 자세를 분석해 test/reference.json 에 쓴다.
+C++ 판 시험용 기준값 만들기: Python 판(singularity.py · status.py)으로 여러 자세를 분석해 test/reference.json 에 쓴다.
 C++ 시험(test_singularity.cpp)이 같은 URDF·같은 자세로 계산해서 이 값과 비교한다.
 
     python3 singularity_analysis_cpp/test/make_reference.py            # 다시 만들기
@@ -22,7 +22,9 @@ sys.path.insert(0, PY_TEST)
 sys.path.insert(0, os.path.join(REPO, 'singularity_analysis'))
 
 from conftest import ELBOW_NEAR, NORMAL, URDF, WRIST_NEAR, ReferenceRobot  # noqa: E402
+from singularity_analysis import robot_model as rm  # noqa: E402
 from singularity_analysis import singularity as sg  # noqa: E402
+from singularity_analysis import status as st  # noqa: E402
 
 OUT = os.path.join(HERE, 'reference.json')
 
@@ -54,9 +56,9 @@ def finite_or_none(v):
 def case(robot, name, q, qdot):
     q = np.asarray(q, dtype=float)
     a = sg.analyze(robot, q)
-    grad = sg.index_gradient(robot, q, base=a['indices'])
-    geometry = sg.arm_geometry(robot, q, J=a['J'])
-    status = sg.build_status(a, q, qdot=np.asarray(qdot), grad=grad, stamp=1.0, geometry=geometry)
+    grad = st.index_gradient(robot, q, base=a['indices'])
+    geometry = st.arm_geometry(robot, q, J=a['J'])
+    status = st.build_status(a, q, qdot=np.asarray(qdot), grad=grad, stamp=1.0, geometry=geometry)
     return {
         'name': name,
         'q': q.tolist(),
@@ -76,7 +78,7 @@ def case(robot, name, q, qdot):
 
 
 def build():
-    robot = ReferenceRobot(sg.arm_only_urdf(sg.read_urdf(URDF)))
+    robot = ReferenceRobot(rm.arm_only_urdf(rm.read_urdf(URDF)))
     qdot = [0.02, -0.03, 0.05, 0.01, -0.04, 0.02]   # 도달 예상 시간·변화 속도가 나오도록 0 이 아닌 속도
     return {
         'urdf': os.path.relpath(URDF, REPO).replace(os.sep, '/'),
