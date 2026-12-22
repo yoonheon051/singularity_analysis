@@ -20,6 +20,7 @@
 #include <memory>
 #include <optional>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -30,6 +31,7 @@
 #include <std_msgs/msg/string.hpp>
 #include <visualization_msgs/msg/marker_array.hpp>
 
+#include "singularity_analysis_cpp/joint_velocity.hpp"
 #include "singularity_analysis_cpp/kinematics.hpp"
 #include "singularity_analysis_cpp/singularity.hpp"
 
@@ -42,7 +44,6 @@ constexpr char kEllipsoidTopic[] = "/manipulability_ellipsoid";
 constexpr char kTypeTopic[] = "/singularity/type";
 constexpr char kStatusTopic[] = "/singularity/status";
 constexpr double kEllipsoidScale = 0.3;   // 타원체 반지름을 RViz 에서 몇 m 로 그릴지
-constexpr double kQdotSmoothing = 0.3;    // 관절 속도 차분 추정의 지수 평활 계수
 constexpr double kCsvFlushSec = 1.0;
 
 std::string expand_user(const std::string & path)
@@ -224,6 +225,10 @@ private:
         return;
       }
 
+      if (!q.allFinite()) {   // 속도 추정에 섞이면 그 뒤 상태를 계속 못 보내므로, 이 메시지는 건너뜀
+        throw std::invalid_argument("관절값에 NaN·무한대가 있어 건너뜁니다");
+      }
+
       auto qdot = joint_velocity(msg, q);
       singularity::Analysis a = singularity::analyze(*kin_, q, singularity::kEndLink, wrist_);
       std::string kind = singularity::label(a.types);
@@ -244,14 +249,16 @@ private:
       publish_ellipsoids(q, a);
       publish_status(q, qdot, a);
     } catch (const std::exception & e) {
-      RCLCPP_ERROR(get_logger(), "데이터 처리 중 오류 발생: %s", e.what());
+      // 같은 오류가 메시지마다(수십 Hz) 반복되면 터미널이 넘치므로 1초에 한 번만
+      RCLCPP_ERROR_THROTTLE(get_logger(), *get_clock(), 1000, "데이터 처리 중 오류 발생: %s", e.what());
     }
   }
 
-  /// 관절 속도(rad/s): /joint_states 에 velocity 가 있으면 그대로, 없으면 차분을 지수 평활. 아직 모르면 없음
+  /// 관절 속도(rad/s): /joint_states 에 velocity 가 있으면 이름으로 골라 넘기고, 추정은 JointVelocity 가 한다. 아직 모르면 없음
   std::optional<Eigen::VectorXd> joint_velocity(const sensor_msgs::msg::JointState & msg, const Eigen::VectorXd & q)
   {
     const auto & names = kin_->joint_names();
+    std::optional<Eigen::VectorXd> reported;
     if (!msg.velocity.empty() && msg.velocity.size() == msg.name.size()) {
       std::unordered_map<std::string, double> vel;
       for (std::size_t i = 0; i < msg.name.size(); ++i) {vel[msg.name[i]] = msg.velocity[i];}
@@ -261,24 +268,10 @@ private:
         auto it = vel.find(names[i]);
         if (it == vel.end()) {all = false;} else {v(i) = it->second;}
       }
-      if (all) {
-        qdot_ = v;
-        return qdot_;
-      }
+      if (all) {reported = v;}
     }
-    auto now = std::chrono::steady_clock::now();
-    if (prev_q_) {
-      double dt = std::chrono::duration<double>(now - prev_t_).count();
-      if (dt > 0.5) {                 // 오래 끊겼다가 다시 들어오면 처음부터
-        qdot_.reset();
-      } else if (dt > 1e-4) {
-        Eigen::VectorXd raw = (q - *prev_q_) / dt;
-        qdot_ = qdot_ ? Eigen::VectorXd(kQdotSmoothing * raw + (1 - kQdotSmoothing) * *qdot_) : raw;
-      }
-    }
-    prev_q_ = q;
-    prev_t_ = now;
-    return qdot_;
+    double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    return velocity_.update(q, reported, now);
   }
 
   void publish_status(const Eigen::VectorXd & q, const std::optional<Eigen::VectorXd> & qdot,
@@ -398,8 +391,7 @@ private:
   bool missing_warned_ = false;
   std::string last_type_ = "normal";
   std::optional<std::chrono::steady_clock::time_point> last_status_;
-  std::optional<Eigen::VectorXd> prev_q_, qdot_;
-  std::chrono::steady_clock::time_point prev_t_;
+  singularity::JointVelocity velocity_;
 
   rclcpp::Subscription<std_msgs::msg::String>::SharedPtr description_sub_;
   rclcpp::Subscription<sensor_msgs::msg::JointState>::SharedPtr joint_sub_;

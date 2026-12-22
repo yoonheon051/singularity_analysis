@@ -186,7 +186,9 @@ class M0609SingularityMonitor(Node):
                     f'받은 이름: {list(msg.name)} / 기대한 이름: {sg.JOINT_NAMES}')
             return
 
-        q = np.array(q, dtype=float)   # 잘못된 값이면 여기서 실패 → 속도 추정용 직전 값이 오염되지 않음
+        q = np.array(q, dtype=float)
+        if not np.all(np.isfinite(q)):   # 속도 추정에 섞이면 그 뒤 상태를 계속 못 보내므로, 이 메시지는 건너뜀
+            raise ValueError(f'관절값에 NaN·무한대가 있어 건너뜁니다: {q.tolist()}')
         qdot = self._joint_velocity(msg, q)
         a = sg.analyze(self.robot, q, end=self.end, wrist=self.wrist)
         kind = sg.label(a['types'])
@@ -213,13 +215,15 @@ class M0609SingularityMonitor(Node):
 
     def _joint_velocity(self, msg, q):
         """관절 속도(rad/s). /joint_states 에 velocity 가 있으면(두산 드라이버·ros2_control) 그대로,
-        없으면(관절 슬라이더) 직전 메시지와의 차분을 지수 평활해서 추정. 아직 모르면 None."""
+        없거나 NaN·무한대가 섞여 있으면 직전 메시지와의 차분을 지수 평활해서 추정. 아직 모르면 None."""
         velocity = getattr(msg, 'velocity', None)
         if velocity is not None and len(velocity) == len(msg.name):
             vmap = dict(zip(msg.name, velocity))
             if all(name in vmap for name in sg.JOINT_NAMES):
-                self._qdot = np.array([vmap[name] for name in sg.JOINT_NAMES], dtype=float)
-                return self._qdot
+                reported = np.array([vmap[name] for name in sg.JOINT_NAMES], dtype=float)
+                if np.all(np.isfinite(reported)):
+                    self._qdot = reported
+                    return self._qdot
         now = time.monotonic()
         if self._prev_q is not None:
             dt = now - self._prev_q[1]

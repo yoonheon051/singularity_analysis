@@ -61,6 +61,8 @@ if(BUILD_TESTING)
     SA_M0609_URDF="${CMAKE_CURRENT_SOURCE_DIR}/../my_robot_description/urdf/m0609.urdf.xacro"
     SA_REFERENCE_JSON="${CMAKE_CURRENT_SOURCE_DIR}/test/reference.json"
   )
+  ament_add_gtest(test_joint_velocity test/test_joint_velocity.cpp)
+  target_link_libraries(test_joint_velocity singularity_core)
 endif()
 
 ament_export_include_directories(include)

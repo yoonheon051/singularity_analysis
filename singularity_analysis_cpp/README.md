@@ -38,11 +38,13 @@ Python 판과 같습니다 → [docs/usage.md](../docs/usage.md#분석-노드-an
 ```
 include/singularity_analysis_cpp/
   json.hpp           작은 JSON (만들기·쓰기·읽기). 외부 라이브러리 없음, 숫자는 Python json 과 같은 모양
+  joint_velocity.hpp 관절 속도: velocity 를 그대로 쓰거나 차분으로 추정 (Python 판 _joint_velocity 와 같은 규칙)
   kinematics.hpp     URDF → KDL 사슬. 루트 → link_6 사슬만 쓰므로 그리퍼가 붙은 URDF 여도 팔 6축
   singularity.hpp    지표 · 특이점 분류 · 타원체 · 근접도 · 기울기 · 상태 JSON (singularity.py · status.py 와 1:1)
 src/
   analyzer_node.cpp  ROS2 노드: 구독 · CSV · 지표 토픽 · 타원체 마커 · /singularity/status
 test/
+  test_joint_velocity.cpp  gtest (관절 속도 추정, NaN 처리)
   test_singularity.cpp  gtest
   make_reference.py     Python 판으로 기준값(reference.json)을 만드는 스크립트
   reference.json        12개 자세의 Python 판 결과

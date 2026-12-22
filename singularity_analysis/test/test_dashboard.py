@@ -247,6 +247,50 @@ def test_joint_velocity_from_message_and_estimate(ros_stubs, gripper_urdf, tmp_p
 
 
 @needs_urdf
+@pytest.mark.parametrize('bad', [math.nan, math.inf, -math.inf], ids=['nan', 'inf', '-inf'])
+def test_nonfinite_position_is_skipped(ros_stubs, gripper_urdf, tmp_path, monkeypatch, bad):
+    """NaN·무한대 관절값이 한 번 들어와도 그 메시지만 건너뛰고, 다음 메시지부터 상태가 계속 나온다"""
+    n = make_node(ros_stubs, tmp_path, urdf=gripper_urdf, status_rate_hz=0.0)
+    try:
+        now = [10.0]
+        monkeypatch.setattr(n.module.time, 'monotonic', lambda: now[0])
+        for step, value in enumerate([0.0, 0.01, bad, 0.03]):    # J5 를 0.1 rad/s 로 돌리는 중에 하나가 깨짐
+            now[0] = 10.0 + 0.1 * step
+            q = list(NORMAL)
+            q[4] += value
+            ros_stubs.subs['/joint_states'](joint_msg(q))
+        sent = statuses(ros_stubs)
+        assert len(sent) == 3 and len(ros_stubs.pubs['/singularity/type']) == 3
+        assert sent[-1]['qdot'] == pytest.approx([0, 0, 0, 0, 0.1, 0])
+        errors = [(m, k) for level, m, k in ros_stubs.logs if level == 'error']
+        assert len(errors) == 1 and errors[0][1].get('throttle_duration_sec') == n.module.LOG_EVERY_SEC
+    finally:
+        n.destroy_node()
+
+
+@needs_urdf
+@pytest.mark.parametrize('v', [[math.nan] * 6, [0.5, 0.5, math.nan, 0.5, 0.5, 0.5], [0.5, 0.5, math.inf, 0.5, 0.5, 0.5]],
+                         ids=['all_nan', 'one_nan', 'one_inf'])
+def test_nonfinite_velocity_is_estimated_instead(ros_stubs, gripper_urdf, tmp_path, monkeypatch, v):
+    """velocity 에 NaN·무한대가 섞여 있으면 없는 것으로 보고 차분으로 추정한다 (상태가 끊기지 않음)"""
+    n = make_node(ros_stubs, tmp_path, urdf=gripper_urdf, status_rate_hz=0.0)
+    try:
+        now = [10.0]
+        monkeypatch.setattr(n.module.time, 'monotonic', lambda: now[0])
+        ros_stubs.subs['/joint_states'](joint_msg(NORMAL, velocity=v))
+        now[0] = 10.1
+        q2 = list(NORMAL)
+        q2[4] += 0.01
+        ros_stubs.subs['/joint_states'](joint_msg(q2, velocity=v))
+        sent = statuses(ros_stubs)
+        assert len(sent) == 2 and sent[0]['qdot'] is None
+        assert sent[1]['qdot'] == pytest.approx([0, 0, 0, 0, 0.1, 0])
+        assert not [m for level, m, _ in ros_stubs.logs if level == 'error']
+    finally:
+        n.destroy_node()
+
+
+@needs_urdf
 def test_real_robot_params(ros_stubs, tmp_path):
     # 실제 로봇: URDF 는 파일에서, 관절값은 드라이버 토픽에서 (robot_description 토픽을 기다리지 않음)
     n = make_node(ros_stubs, tmp_path, urdf_file=URDF, joint_states_topic='/dsr01/joint_states', status_rate_hz=0.0)
