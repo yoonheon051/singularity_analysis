@@ -100,7 +100,7 @@ Python 판(`m0609_ros_analyzer.py`)과 C++ 판(`analyzer_node.cpp`)은 같은 �
 sequenceDiagram
     participant JS as /joint_states
     participant N as analyzer 노드 (joint_callback)
-    participant SG as singularity.py (C++ singularity.cpp)
+    participant SG as singularity.py · status.py (C++ singularity.cpp)
     participant RT as Robotics Toolbox (C++ KDL)
     participant OUT as CSV · 지표 토픽 · RViz 타원체
     participant ST as /singularity/status
@@ -124,18 +124,19 @@ sequenceDiagram
 
 ### 3. 파일 연결
 
-화살표는 '가져다 쓴다(import·include·실행·읽기)'는 뜻이다. 계산 식은 `singularity.py` 한 곳에 있고, C++ 판은 같은 식을 옮겨 시험으로 값을 맞춘다.
+화살표는 '가져다 쓴다(import·include·실행·읽기)'는 뜻이다. 특이점 식은 `singularity.py`, 대시보드용 상태 식은 `status.py` 에만 있고, C++ 판은 같은 식을 옮겨 시험으로 값을 맞춘다.
 
 ```mermaid
 flowchart TB
     subgraph PY["singularity_analysis (Python)"]
         LA["launch/analysis.launch.py"]
         AN["m0609_ros_analyzer.py"]
-        CJ["calculate_jacobian.py<br/>URDF → Toolbox 모델"]
-        SG["singularity.py<br/>공통 계산 (NumPy)"]
+        RM["robot_model.py<br/>URDF → Toolbox 모델"]
+        SG["singularity.py<br/>특이점 계산 (NumPy)"]
+        ST["status.py<br/>대시보드용 상태"]
         DSV["dashboard_server.py"]
         HTML["dashboard/index.html"]
-        TOOLS["visualize_results.py<br/>plot_ellipsoid.py<br/>velocity_demo.py"]
+        TOOLS["calculate_jacobian.py<br/>visualize_results.py<br/>plot_ellipsoid.py<br/>velocity_demo.py"]
     end
     subgraph CPP["singularity_analysis_cpp (C++)"]
         ANC["src/analyzer_node.cpp"]
@@ -157,15 +158,20 @@ flowchart TB
     LA --> DSV
     LA --> DESC
     AN --> SG
-    AN --> CJ
-    CJ --> SG
+    AN --> ST
+    AN --> RM
+    ST --> SG
+    ST --> RM
+    RM --> SG
     TOOLS --> SG
-    TOOLS --> CJ
+    TOOLS --> RM
     DSV --> HTML
     ANC --> SGC
     ANC --> KIN
     SGC --> KIN
     MKR --> SG
+    MKR --> ST
+    MKR --> RM
     MKR --> REF
     CT --> AV
     CT --> AK
@@ -271,7 +277,7 @@ singularity_analysis/                  # 저장소 (~/colcon_ws/src 에 clone)
     │   └── velocity_demo.py           #     속도 폭주 vs DLS
     └── test/                          #   테스트 (ROS 없이 실행)
 singularity_analysis_cpp/             # [패키지] 같은 분석 노드의 C++ 판 (rclcpp · KDL · Eigen, launch 에서 impl:=cpp)
-├── src/singularity.cpp               #   공통 계산 (singularity.py 와 같은 식)
+├── src/singularity.cpp               #   공통 계산 (singularity.py · status.py 와 같은 식)
 ├── src/analyzer_node.cpp             #   실시간 분석 노드 (m0609_ros_analyzer.py 와 같은 토픽·CSV)
 └── test/                             #   gtest: Python 판이 만든 기준값(reference.json)과 비교
 singularity_avoidance_controller/     # [패키지] 특이점 회피 ros2_control 컨트롤러 (C++)

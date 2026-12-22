@@ -13,6 +13,7 @@ import pytest
 
 from conftest import NORMAL, WRIST_NEAR
 from singularity_analysis import singularity as sg
+from singularity_analysis import status as st
 
 FIXTURE_DIR = os.path.normpath(os.path.join(os.path.dirname(__file__), '..', '..', 'unity', 'CoreTests', 'fixtures'))
 # status_sample.json: 손으로 고른 값(C# 시험이 값까지 확인), status_wrist_near_real.json: build_status() 가 실제로 만든 값
@@ -46,9 +47,9 @@ def same_shape(a, b, path='status'):
 def real_status(robot, q, qdot):
     q = np.asarray(q, dtype=float)
     a = sg.analyze(robot, q)
-    grad = sg.index_gradient(robot, q, base=a['indices'])
-    status = sg.build_status(a, q, qdot=qdot, grad=grad, stamp=1.0,
-                             geometry=sg.arm_geometry(robot, q, J=a['J']))
+    grad = st.index_gradient(robot, q, base=a['indices'])
+    status = st.build_status(a, q, qdot=qdot, grad=grad, stamp=1.0,
+                             geometry=st.arm_geometry(robot, q, J=a['J']))
     return json.loads(json.dumps(status, allow_nan=False))   # 노드와 같이 JSON 을 한 번 거침
 
 

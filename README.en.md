@@ -100,7 +100,7 @@ The Python version (`m0609_ros_analyzer.py`) and the C++ version (`analyzer_node
 sequenceDiagram
     participant JS as /joint_states
     participant N as analyzer node (joint_callback)
-    participant SG as singularity.py (C++ singularity.cpp)
+    participant SG as singularity.py · status.py (C++ singularity.cpp)
     participant RT as Robotics Toolbox (C++ KDL)
     participant OUT as CSV · metric topics · RViz ellipsoids
     participant ST as /singularity/status
@@ -124,18 +124,19 @@ sequenceDiagram
 
 ### 3. How the files connect
 
-An arrow means "uses" (import · include · runs · reads). The formulas live in one place, `singularity.py`; the C++ versions port the same formulas and their tests check that the values match.
+An arrow means "uses" (import · include · runs · reads). The singularity formulas live only in `singularity.py` and the dashboard status formulas only in `status.py`; the C++ versions port the same formulas and their tests check that the values match.
 
 ```mermaid
 flowchart TB
     subgraph PY["singularity_analysis (Python)"]
         LA["launch/analysis.launch.py"]
         AN["m0609_ros_analyzer.py"]
-        CJ["calculate_jacobian.py<br/>URDF → Toolbox model"]
-        SG["singularity.py<br/>shared math (NumPy)"]
+        RM["robot_model.py<br/>URDF → Toolbox model"]
+        SG["singularity.py<br/>singularity math (NumPy)"]
+        ST["status.py<br/>dashboard status"]
         DSV["dashboard_server.py"]
         HTML["dashboard/index.html"]
-        TOOLS["visualize_results.py<br/>plot_ellipsoid.py<br/>velocity_demo.py"]
+        TOOLS["calculate_jacobian.py<br/>visualize_results.py<br/>plot_ellipsoid.py<br/>velocity_demo.py"]
     end
     subgraph CPP["singularity_analysis_cpp (C++)"]
         ANC["src/analyzer_node.cpp"]
@@ -157,15 +158,20 @@ flowchart TB
     LA --> DSV
     LA --> DESC
     AN --> SG
-    AN --> CJ
-    CJ --> SG
+    AN --> ST
+    AN --> RM
+    ST --> SG
+    ST --> RM
+    RM --> SG
     TOOLS --> SG
-    TOOLS --> CJ
+    TOOLS --> RM
     DSV --> HTML
     ANC --> SGC
     ANC --> KIN
     SGC --> KIN
     MKR --> SG
+    MKR --> ST
+    MKR --> RM
     MKR --> REF
     CT --> AV
     CT --> AK
@@ -260,7 +266,9 @@ singularity_analysis/                  # repository (clone into ~/colcon_ws/src)
     ├── launch/analysis.launch.py      #   simulation/real robot + analyzer + dashboard in one go
     ├── dashboard/index.html           #   web dashboard (no external libraries)
     ├── singularity_analysis/          #   Python modules
-    │   ├── singularity.py             #     shared math: indices, classification, ellipsoids, proximity (NumPy only)
+    │   ├── singularity.py             #     singularity math: Jacobian indices, classification, ellipsoids (NumPy only)
+    │   ├── status.py                  #     dashboard status: proximity, time to limit, per-joint risk
+    │   ├── robot_model.py             #     URDF clean-up, Toolbox model, default paths
     │   ├── m0609_ros_analyzer.py      #     real-time analyzer node
     │   ├── dashboard_server.py        #     dashboard web server
     │   ├── visualize_results.py       #     CSV plots
@@ -269,7 +277,7 @@ singularity_analysis/                  # repository (clone into ~/colcon_ws/src)
     │   └── velocity_demo.py           #     velocity blow-up vs DLS
     └── test/                          #   tests (run without ROS)
 singularity_analysis_cpp/             # [package] C++ version of the analyzer (rclcpp · KDL · Eigen, impl:=cpp in the launch)
-├── src/singularity.cpp               #   shared math (same formulas as singularity.py)
+├── src/singularity.cpp               #   shared math (same formulas as singularity.py · status.py)
 ├── src/analyzer_node.cpp             #   real-time analyzer node (same topics · CSV as m0609_ros_analyzer.py)
 └── test/                             #   gtest: compares with reference values from Python (reference.json)
 singularity_avoidance_controller/     # [package] singularity avoidance ros2_control controller (C++)

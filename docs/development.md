@@ -111,7 +111,7 @@ flowchart TD
 
 ## 테스트
 
-ROS 없이 도는 테스트 54개와, Robotics Toolbox 가 있을 때 추가로 도는 교차 검증 14개입니다. Toolbox 대신 같은 M0609 URDF 로 직접 만든 NumPy 기구학(`test/conftest.py` 의 `ReferenceRobot`)을 쓰고, 분석 노드는 가짜 `rclpy` 로 실행합니다.
+ROS 없이 도는 테스트 59개와, Robotics Toolbox 가 있을 때 추가로 도는 교차 검증 14개입니다. Toolbox 대신 같은 M0609 URDF 로 직접 만든 NumPy 기구학(`test/conftest.py` 의 `ReferenceRobot`)을 쓰고, 분석 노드는 가짜 `rclpy` 로 실행합니다.
 
 ```bash
 python3 -m pytest singularity_analysis/test -v      # 저장소 최상위에서
@@ -124,6 +124,7 @@ colcon test --packages-select singularity_analysis && colcon test-result --verbo
 | `test_analyzer.py` | 그리퍼 URDF 로 6축 모델 생성, 관절을 이름으로 찾기, CSV 기록·flush·닫기, 지표 토픽 = CSV, 타원체 마커, 종류가 바뀔 때만 경고, 잘못된 URDF 처리 |
 | `test_scripts.py` | `visualize_results`, `calculate_jacobian`, `plot_ellipsoid`, `velocity_demo` 가 끝까지 돌고 결과 파일을 남기는지 |
 | `test_dashboard.py` | 물리량·근접도·도달 예상 시간·벗어나는 방향, 기울기 vs 중앙 차분, 상태 JSON 에 inf 가 없는지, `/singularity/status` 빈도 제한·관절 속도 추정, 관절별 위험도, 로봇팔 그림용 기하, 실제 로봇 파라미터, 대시보드 웹 서버 |
+| `test_unity_contract.py` | `/singularity/status` JSON 이 Unity 뷰어의 예시 파일과 같은 모양인지, Unity 가 쓰는 값이 채워지는지 |
 | `singularity_analysis_cpp/test/test_singularity.cpp` | C++ 판 (gtest, `colcon test --packages-select singularity_analysis_cpp`): 12개 자세에서 Jacobian·지표·타원체·기울기·`/singularity/status` 전체가 Python 판 기준값(`reference.json`)과 같은지 |
 | `test_toolbox.py` | **실제 Robotics Toolbox** 와 교차 검증: fkine·Jacobian·분석 결과가 `ReferenceRobot` 과 같은지, 원본 URDF 의 끝 링크가 둘인지, RG2 xacro, [이론 문서](theory.md#속도-명령-폭주와-감쇠-최소제곱-dls)의 DLS 숫자 재현. Toolbox 가 없으면 건너뜀 |
 

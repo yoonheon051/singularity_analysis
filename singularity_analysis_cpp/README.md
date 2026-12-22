@@ -8,7 +8,7 @@
 | ROS | rclpy | rclcpp |
 | 기구학 (Jacobian · 순기구학) | Robotics Toolbox | KDL (`kdl_parser`) |
 | 선형대수 (SVD · 행렬식) | NumPy | Eigen |
-| 계산 식 | `singularity.py` | `src/singularity.cpp` (같은 식, 같은 상수) |
+| 계산 식 | `singularity.py` · `status.py` | `src/singularity.cpp` (같은 식, 같은 상수) |
 
 ## 실행
 
@@ -39,7 +39,7 @@ Python 판과 같습니다 → [docs/usage.md](../docs/usage.md#분석-노드-an
 include/singularity_analysis_cpp/
   json.hpp           작은 JSON (만들기·쓰기·읽기). 외부 라이브러리 없음, 숫자는 Python json 과 같은 모양
   kinematics.hpp     URDF → KDL 사슬. 루트 → link_6 사슬만 쓰므로 그리퍼가 붙은 URDF 여도 팔 6축
-  singularity.hpp    지표 · 특이점 분류 · 타원체 · 근접도 · 기울기 · 상태 JSON (singularity.py 와 1:1)
+  singularity.hpp    지표 · 특이점 분류 · 타원체 · 근접도 · 기울기 · 상태 JSON (singularity.py · status.py 와 1:1)
 src/
   analyzer_node.cpp  ROS2 노드: 구독 · CSV · 지표 토픽 · 타원체 마커 · /singularity/status
 test/

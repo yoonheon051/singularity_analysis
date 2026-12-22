@@ -1,5 +1,5 @@
 // 분석 노드(m0609_ros_analyzer)가 /singularity/status (std_msgs/String) 에 싣는 JSON.
-// 만드는 쪽: singularity_analysis/singularity.py 의 build_status(), arm_geometry()
+// 만드는 쪽: singularity_analysis/status.py 의 build_status(), arm_geometry()
 // 값이 계산되지 않으면(inf, 관절 속도를 아직 모름 등) null 로 온다 → C# 에서는 double? / null 배열
 using System.Collections.Generic;
 using Newtonsoft.Json;
