@@ -1,6 +1,9 @@
 # push 할 때마다 테스트 실행 — ROS2 두 버전과 같은 OS·Python 조합에서
 #   Ubuntu 24.04 + Python 3.12 = ROS2 Jazzy,  Ubuntu 22.04 + Python 3.10 = ROS2 Humble
 # - pytest:    ROS 없이 도는 테스트 전부 + 실제 Robotics Toolbox 교차 검증(test_toolbox.py)
+# - unity-core: Unity 뷰어의 순수 C# 코드 시험 (dotnet test)
+# - cpp:       C++ 분석 노드(singularity_analysis_cpp)를 ROS 컨테이너에서 빌드하고 gtest (Python 판 기준값과 비교)
+#              + 특이점 회피 컨트롤러(singularity_avoidance_controller) 빌드·gtest·모의 하드웨어에서 실제로 돌려 보기
 # - ros-build: 공식 ROS 컨테이너에서 setup.sh 로 설치·빌드하고, launch 를 띄워 실제로 동작하는지 확인
 #              ROS 패키지를 매번 새로 받아 오래 걸리므로(7~25분) PR 과 main 에 들어갈 때(머지)만, 또는 수동 실행 때만 돈다
 name: tests
@@ -33,11 +36,67 @@ jobs:
         run: python -c "import sys, numpy, roboticstoolbox as rtb; print(sys.version); print('numpy', numpy.__version__, '/ roboticstoolbox', rtb.__version__)"
       - name: Run tests
         run: python -m pytest singularity_analysis/test -v -rs
+      - name: C++ 시험 기준값이 지금 Python 판과 같은지
+        run: python singularity_analysis_cpp/test/make_reference.py --check
+
+  unity-core:
+    name: Unity 뷰어 Core (dotnet test)
+    # unity/Assets/SingularityViewer/Core 의 순수 C# 코드 (rosbridge·상태 JSON·좌표 변환). Unity 에디터 없이 돎
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: dotnet test
+        run: dotnet test unity/CoreTests/SingularityViewer.Core.Tests
+
+  cpp:
+    name: C++ 분석 노드 · 회피 컨트롤러 빌드 + gtest (${{ matrix.ros }})
+    runs-on: ubuntu-latest
+    container: ros:${{ matrix.ros }}
+    strategy:
+      fail-fast: false
+      matrix:
+        ros: [jazzy, humble]
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: 의존성 (rosdep)
+        run: |
+          apt-get update -qq
+          rosdep update --rosdistro "$ROS_DISTRO" -q
+          rosdep install -i -y -q --from-paths singularity_analysis_cpp singularity_avoidance_controller my_robot_description --rosdistro "$ROS_DISTRO"
+      - name: colcon build
+        run: |
+          source /opt/ros/$ROS_DISTRO/setup.bash
+          colcon build --packages-up-to singularity_analysis_cpp singularity_avoidance_controller --event-handlers console_cohesion+
+      - name: colcon test (gtest)
+        run: |
+          source /opt/ros/$ROS_DISTRO/setup.bash
+          colcon test --packages-select singularity_analysis_cpp singularity_avoidance_controller --event-handlers console_direct+
+          colcon test-result --verbose
+      - name: 회피 컨트롤러 시뮬레이션 표 (작업 요약에)
+        run: |
+          source /opt/ros/$ROS_DISTRO/setup.bash
+          source install/setup.bash
+          {
+            echo "### 손목 특이점을 지나가는 직선 경로 (${{ matrix.ros }})"
+            ros2 run singularity_avoidance_controller line_through_singularity my_robot_description/urdf/m0609.urdf.xacro
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: 회피 컨트롤러를 모의 하드웨어에서 돌려 보기 (ros2_control)
+        timeout-minutes: 10
+        run: .github/scripts/controller_smoke_test.sh "$GITHUB_WORKSPACE"
 
   ros-build:
     name: setup.sh + launch (${{ matrix.ros }})
     if: github.event_name != 'push' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 60   # 멈추면 6시간을 기다리지 않게
     container: ros:${{ matrix.ros }}     # jazzy = Ubuntu 24.04, humble = Ubuntu 22.04
     strategy:
       fail-fast: false
@@ -53,11 +112,15 @@ jobs:
       - name: 셸 스크립트 검사 (shellcheck)
         run: |
           apt-get update -qq && apt-get install -y -qq shellcheck >/dev/null
-          shellcheck -S warning setup.sh .github/scripts/*.sh
+          shellcheck -S warning setup.sh .github/scripts/*.sh singularity_analysis_cpp/benchmark/*.sh
       - name: setup.sh (사용자와 같은 방식으로 ~/colcon_ws/src 에 두고 실행)
         run: |
           mkdir -p ~/colcon_ws/src
           cp -r "$GITHUB_WORKSPACE" ~/colcon_ws/src/singularity_analysis
           ~/colcon_ws/src/singularity_analysis/setup.sh
       - name: launch 실행 확인 (분석 노드 · 대시보드 · rosbridge)
-        run: ~/colcon_ws/src/singularity_analysis/.github/scripts/ros_smoke_test.sh ~/colcon_ws
+        run: ~/colcon_ws/src/singularity_analysis/.github/scripts/ros_smoke_test.sh ~/colcon_ws python
+      - name: launch 실행 확인 (C++ 분석 노드, impl:=cpp)
+        run: ~/colcon_ws/src/singularity_analysis/.github/scripts/ros_smoke_test.sh ~/colcon_ws cpp
+      - name: 계산 시간 비교 (Python vs C++, 결과는 작업 요약에)
+        run: ~/colcon_ws/src/singularity_analysis/singularity_analysis_cpp/benchmark/compare.sh ~/colcon_ws
