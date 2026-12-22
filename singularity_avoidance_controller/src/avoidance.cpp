@@ -57,38 +57,119 @@ bool needs_gradients(const Indices & s, const Params & p)
   return false;
 }
 
-std::uint32_t apply_dampers(Vector6d & dq, const Indices & s, const Gradients & grads, const Params & p)
+namespace
 {
-  std::uint32_t touched = 0;
-  // 지표끼리 걸리는 관절이 거의 겹치지 않아(손목 4~6, 팔꿈치 2·3, 어깨 1) 차례로 두 번 고치면 충분
-  for (int pass = 0; pass < 2; ++pass) {
-    for (int k = 0; k < kNumKinds; ++k) {
-      if (!p.avoid[k]) {continue;}
-      const double influence = p.stop[k] * p.influence_factor;
-      if (s[k] >= influence) {continue;}
-      const Vector6d & g = grads[k];
-      const double gg = g.squaredNorm();
-      if (gg < 1e-12) {continue;}   // 기울기가 없으면 어느 쪽으로 가도 지표가 안 바뀜
-      const double bound = damper_bound(s[k], p.stop[k], influence, p.damper_gain, p.escape_gain);
-      const double rate = g.dot(dq);
-      if (rate < bound) {
-        dq += (bound - rate) / gg * g;   // ∇s 방향으로만 고침 = 가장 작은 수정
-        touched |= kDamperWrist << k;
-      }
+constexpr double kMaxMultiplier = 1e6;   // 이만큼 밀어도 못 지키면 지킬 수 없는 제약으로 봄
+constexpr int kMaxIterations = 100;      // M0609 에서는 20번 안에 끝남
+
+Vector6d clamp_to_box(const Vector6d & v, const Constraints & c)
+{
+  return v.cwiseMax(c.lower).cwiseMin(c.upper);
+}
+
+// g · clamp(base + m g) ≥ b 를 만족하는 가장 작은 m ≥ 0. 왼쪽은 m 에 대해 줄지 않는 꺾은선이라 꺾이는 점을 차례로 보면 정확히 풀린다
+double smallest_multiplier(const Vector6d & base, const Vector6d & g, double b, const Constraints & c)
+{
+  const auto value = [&](double m) {return g.dot(clamp_to_box(base + m * g, c));};
+  double m0 = 0.0, v0 = value(0.0);
+  if (v0 >= b) {return 0.0;}
+
+  std::array<double, 13> knots;   // 관절 6개 × (아래, 위) + 끝
+  std::size_t n = 0;
+  for (int i = 0; i < 6; ++i) {
+    if (std::abs(g(i)) < 1e-12) {continue;}
+    for (const double edge : {c.lower(i), c.upper(i)}) {
+      const double m = (edge - base(i)) / g(i);
+      if (m > 0.0 && m < kMaxMultiplier) {knots[n++] = m;}
     }
   }
-  return touched;
+  knots[n++] = kMaxMultiplier;
+  std::sort(knots.begin(), knots.begin() + n);
+
+  for (std::size_t i = 0; i < n; ++i) {
+    const double v1 = value(knots[i]);
+    if (v1 >= b) {return v1 > v0 ? m0 + (b - v0) * (knots[i] - m0) / (v1 - v0) : m0;}
+    m0 = knots[i];
+    v0 = v1;
+  }
+  return kMaxMultiplier;
+}
+
+void position_bounds(const Vector6d & q, const Params & p, Vector6d & lower, Vector6d & upper)
+{
+  for (int i = 0; i < 6; ++i) {
+    lower(i) = -p.position_gain * std::max(q(i) - (p.lower(i) + p.position_margin), 0.0);
+    upper(i) = p.position_gain * std::max((p.upper(i) - p.position_margin) - q(i), 0.0);
+  }
+}
+}  // namespace
+
+Solution solve_constraints(const Vector6d & desired, const Constraints & c)
+{
+  // 쌍대 문제를 좌표마다 푼다: 답은 q̇ = clamp(desired + Σ mᵢ gᵢ), mᵢ ≥ 0 꼴이고,
+  // 한 제약의 mᵢ 를 나머지를 고정한 채 정확히 맞추는 일을 더 바뀌지 않을 때까지 되풀이한다.
+  Solution out;
+  std::array<double, kNumKinds> m{};
+  Vector6d z = desired;   // desired + Σ mᵢ gᵢ
+  while (out.iterations < kMaxIterations) {
+    ++out.iterations;
+    double change = 0.0;
+    for (int i = 0; i < c.count; ++i) {
+      const Vector6d base = z - m[i] * c.g[i];
+      const double next = smallest_multiplier(base, c.g[i], c.b[i], c);
+      change = std::max(change, std::abs(next - m[i]) * c.g[i].norm());
+      m[i] = next;
+      z = base + next * c.g[i];
+    }
+    if (c.count < 2 || change < 1e-10) {break;}
+  }
+  out.dq = clamp_to_box(z, c);
+  out.box_active = out.dq != z;
+  for (int i = 0; i < c.count; ++i) {
+    if (m[i] > 0.0) {out.dampers |= kDamperWrist << c.kind[i];}
+  }
+
+  // 혹시 덜 수렴했을 때의 안전망: 멈춤(0)이 허용되면 전체를 줄여서라도 다가가는 속도 제한을 지킨다
+  if ((c.lower.array() <= 0.0).all() && (c.upper.array() >= 0.0).all()) {
+    double scale = 1.0;
+    for (int i = 0; i < c.count; ++i) {
+      const double rate = c.g[i].dot(out.dq);
+      if (c.b[i] <= 0.0 && rate < c.b[i] - 1e-9) {scale = std::min(scale, c.b[i] / rate);}
+    }
+    out.dq *= scale;
+  }
+  return out;
+}
+
+void add_damper_constraints(Constraints & c, const Indices & s, const Gradients & grads, const Params & p)
+{
+  for (int k = 0; k < kNumKinds; ++k) {
+    const double influence = p.stop[k] * p.influence_factor;
+    if (!p.avoid[k] || s[k] >= influence) {continue;}
+    if (grads[k].squaredNorm() < 1e-12) {continue;}   // 기울기가 없으면 어느 쪽으로 가도 지표가 안 바뀜
+    c.g[c.count] = grads[k];
+    c.b[c.count] = damper_bound(s[k], p.stop[k], influence, p.damper_gain, p.escape_gain);
+    c.kind[c.count] = k;
+    ++c.count;
+  }
+}
+
+std::uint32_t apply_dampers(Vector6d & dq, const Indices & s, const Gradients & grads, const Params & p)
+{
+  Constraints c;
+  add_damper_constraints(c, s, grads, p);
+  const Solution r = solve_constraints(dq, c);
+  dq = r.dq;
+  return r.dampers;
 }
 
 bool apply_position_limits(Vector6d & dq, const Vector6d & q, const Params & p)
 {
+  Vector6d lower, upper;
+  position_bounds(q, p, lower, upper);
   bool changed = false;
   for (int i = 0; i < 6; ++i) {
-    const double room_low = q(i) - (p.lower(i) + p.position_margin);
-    const double room_up = (p.upper(i) - p.position_margin) - q(i);
-    const double lo = -p.position_gain * std::max(room_low, 0.0);
-    const double hi = p.position_gain * std::max(room_up, 0.0);
-    const double v = std::clamp(dq(i), lo, hi);
+    const double v = std::clamp(dq(i), lower(i), upper(i));
     if (v != dq(i)) {
       dq(i) = v;
       changed = true;
@@ -129,11 +210,38 @@ Result step(const Matrix6d & J, const Vector6d & xdot, const Vector6d & q, const
   Result r;
   r.dq = damped_least_squares(J, xdot, p.dls_epsilon, p.dls_lambda_max, &r.sigma_min, &r.lambda);
   if (r.lambda > 0) {r.active |= kDlsActive;}
-  if (grads) {r.active |= apply_dampers(r.dq, s, *grads, p);}
-  if (apply_position_limits(r.dq, q, p)) {r.active |= kPositionLimit;}
+
+  // 2 + 3. 지표 감속과 관절 위치 한계를 한꺼번에
+  Constraints c;
+  position_bounds(q, p, c.lower, c.upper);
+  if (grads) {add_damper_constraints(c, s, *grads, p);}
+  const Solution first = solve_constraints(r.dq, c);
+  r.dq = first.dq;
+  r.active |= first.dampers;
+  if (first.box_active) {r.active |= kPositionLimit;}
+
+  // 4. 방향을 유지한 채 전체를 줄임 (다가가는 속도도 같이 줄어 2·3 은 그대로 지켜짐)
   r.velocity_scale = scale_to_velocity_limits(r.dq, p.max_velocity);
   if (r.velocity_scale < 1.0) {r.active |= kVelocityScaled;}
-  if (apply_acceleration_limit(r.dq, dq_prev, p.max_acceleration, dt)) {r.active |= kAccelLimited;}
+
+  // 5. 관절마다 자르기만 하면 2~4 가 깨질 수 있어, 가속도 한계까지 넣은 범위에서 다시 품
+  Vector6d limited = r.dq;
+  if (apply_acceleration_limit(limited, dq_prev, p.max_acceleration, dt)) {
+    r.active |= kAccelLimited;
+    const double change = p.max_acceleration * dt;
+    for (int i = 0; i < 6; ++i) {
+      if (p.max_velocity(i) > 0) {
+        c.lower(i) = std::max(c.lower(i), -p.max_velocity(i));
+        c.upper(i) = std::min(c.upper(i), p.max_velocity(i));
+      }
+      // 겹치는 범위가 없으면 가속도 한계 안에서 가장 가까운 값
+      c.lower(i) = std::clamp(c.lower(i), dq_prev(i) - change, dq_prev(i) + change);
+      c.upper(i) = std::clamp(c.upper(i), dq_prev(i) - change, dq_prev(i) + change);
+    }
+    const Solution second = solve_constraints(r.dq, c);
+    r.dq = second.dq;
+    r.active |= second.dampers;
+  }
   if (grads) {
     for (int k = 0; k < kNumKinds; ++k) {r.rate[k] = (*grads)[k].dot(r.dq);}
   }

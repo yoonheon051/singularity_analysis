@@ -67,4 +67,32 @@ LineSimResult simulate_line(ArmKinematics & kin, Method method, const Params & p
   return res;
 }
 
+TwistSimResult simulate_twist(ArmKinematics & kin, const Vector6d & q0, const Vector6d & xdot, const Params & params,
+  double duration, double dt)
+{
+  TwistSimResult res;
+  Vector6d q = q0;
+  Vector6d dq_prev = Vector6d::Zero();
+  const int n = static_cast<int>(std::lround(duration / dt));
+  for (int i = 0; i <= n; ++i) {
+    Matrix6d J;
+    Eigen::Matrix3d Jw;
+    kin.jacobians(q, J, Jw);
+    const Indices s = singularity_indices(J, Jw);
+    for (int k = 0; k < kNumKinds; ++k) {res.min_index[k] = std::min(res.min_index[k], s[k]);}
+    if (i == n) {break;}   // 마지막은 끝 자세의 지표만 확인
+
+    Gradients g;
+    const bool need = needs_gradients(s, params);
+    if (need) {kin.gradients(q, s, g);}
+    const Vector6d dq = step(J, xdot, q, s, need ? &g : nullptr, dq_prev, dt, params).dq;
+    res.max_joint_speed = std::max(res.max_joint_speed, dq.cwiseAbs().maxCoeff());
+    res.max_joint_acceleration = std::max(res.max_joint_acceleration, (dq - dq_prev).cwiseAbs().maxCoeff() / dt);
+    q += dq * dt;
+    dq_prev = dq;
+  }
+  res.final_q = q;
+  return res;
+}
+
 }  // namespace singularity_avoidance

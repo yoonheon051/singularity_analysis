@@ -23,9 +23,10 @@
    - 경계에 가까울수록 다가가는 속도가 0 으로 줄어, 연속 시간에서는 경계를 넘지 않는다.
    - 조건을 지키지 못하면 $\dot{q}$ 를 $\nabla_q s$ 방향으로만 가장 조금 고친다. 즉 **다가가는 성분만 지우고 나머지(안전한 방향)는 그대로 둔다**.
    - $k_{esc}$ (`escape_gain`) 는 기본 0 이다. 경계 안쪽에서 시작해도 명령 없이 스스로 움직이지 않고, 더 들어가지만 않는다.
+   - 지표가 걸리는 관절은 손목 J5, 팔꿈치 J3, 어깨 J2·J3 이다. 팔꿈치와 어깨가 J3 에서 겹치므로 하나씩 차례로 고치지 않고, 관절 한계까지 넣은 작은 QP 로 **한꺼번에** 푼다 (`solve_constraints`).
 3. **관절 위치 한계** — 한계 + 여유(0.05 rad) 쪽으로 가는 속도를 남은 거리에 비례해 줄인다.
 4. **관절 속도 한계** — URDF 최고 속도 × `velocity_limit_factor`(기본 0.25). 넘으면 전체를 같은 비율로 줄여 방향을 유지한다.
-5. **관절 가속도 한계** — 주기마다 속도 변화를 자른다 (기본 5 rad/s²).
+5. **관절 가속도 한계** — 주기마다 속도 변화를 제한한다 (기본 5 rad/s²). 걸리면 2~4 까지 함께 다시 푼다. 모두 지킬 수 없으면 가속도 한계가 우선이고, 지표 감속은 가능한 만큼만 지킨다.
 
 명령이 `command_timeout`(0.2 s) 동안 오지 않으면 0 으로 보고 멈춘다. `position` 명령이면 측정값이 아니라 마지막 명령을 적분해 명령이 처지지 않게 한다.
 
@@ -100,11 +101,11 @@ sequenceDiagram
 flowchart TB
     IN["입력: J (6x6), ẋ, q, 지표 s, 기울기 ∇s"] --> D
     D["1. damped_least_squares<br/>SVD → σmin<br/>σmin &lt; ε 이면 λ 켬"] --> G{"영향 구간 안의<br/>지표가 있나<br/>needs_gradients"}
-    G -- "예" --> V["2. apply_dampers<br/>∇s·q̇ &lt; b(s) 이면<br/>∇s 방향으로만 고침 (두 번 반복)"]
+    G -- "예" --> V["2. add_damper_constraints<br/>제약 ∇s·q̇ ≥ b(s) 추가"]
     G -- "아니오" --> P
-    V --> P["3. apply_position_limits<br/>한계 쪽 속도를 남은 거리에 비례해 자름"]
+    V --> P["2+3. solve_constraints<br/>지표 제약과 관절 위치 한계를 모두 지키는<br/>가장 가까운 q̇ 를 한꺼번에 구함"]
     P --> S["4. scale_to_velocity_limits<br/>넘으면 전체를 같은 비율로 줄임"]
-    S --> AC["5. apply_acceleration_limit<br/>이전 주기와의 차이를 자름"]
+    S --> AC["5. 가속도 한계에 걸리면<br/>2~4 와 함께 solve_constraints 로 다시 품"]
     AC --> OUT["출력: q̇, σmin, λ, 속도 비율,<br/>ṡ, 켜진 기능 비트"]
 ```
 
@@ -271,7 +272,7 @@ ros2 topic pub -r 50 /singularity_avoidance_controller/reference geometry_msgs/m
 | 손목 특이점을 지나는 경로: 역행렬 폭주 / DLS 는 지나감 / 이 컨트롤러는 경계 앞에서 멈춤 | gtest (닫힌 루프 시뮬레이션) |
 | pluginlib 으로 불러오기 | gtest |
 | controller_manager + 모의 하드웨어에서 켜지고, 명령대로 움직이고, 경계 앞에서 멈추고, 명령을 끊으면 멈춤 | CI (`.github/scripts/controller_smoke_test.sh`) |
-| 팔꿈치·어깨 특이점 쪽 경로 | **안 함** (같은 식이지만 닫힌 루프로는 손목만 확인했다) |
+| 팔꿈치·어깨 특이점 쪽 명령, 둘이 겹치는 자세, 무작위 명령 200개: 어느 경계도 넘지 않음 | gtest (닫힌 루프 시뮬레이션) |
 | 두산 드라이버(에뮬레이터·실제 로봇)에 붙이기 | **안 함** — 위 순서대로 확인해야 한다 |
 | 실제 제어 주기(1 kHz)에서 계산 시간 | **안 쟀다** |
 
