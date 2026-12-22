@@ -30,6 +30,18 @@ struct LineSimResult
 LineSimResult simulate_line(ArmKinematics & kin, Method method, const Params & params,
   double distance = 0.25, double duration = 5.0, double dt = 0.002, double gain = 5.0);
 
+struct TwistSimResult
+{
+  Indices min_index{1e9, 1e9, 1e9};
+  double max_joint_speed = 0;         // rad/s
+  double max_joint_acceleration = 0;  // rad/s²
+  Vector6d final_q = Vector6d::Zero();
+};
+
+/// q0 에서 일정한 말단 속도 명령 xdot 을 계속 주면서 step() 을 닫힌 루프로 적분
+TwistSimResult simulate_twist(ArmKinematics & kin, const Vector6d & q0, const Vector6d & xdot, const Params & params,
+  double duration = 1.5, double dt = 0.002);
+
 /// M0609 URDF 관절 속도 한계 (rad/s)
 Vector6d m0609_velocity_limits();
 

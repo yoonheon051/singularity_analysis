@@ -23,9 +23,10 @@ It takes an end-effector velocity command (Twist) and produces joint commands th
    - The allowed approach speed shrinks to 0 at the boundary, so in continuous time the index never crosses it.
    - When the condition is violated, $\dot{q}$ is corrected by the smallest amount, along $\nabla_q s$ only. In other words **only the approaching component is removed; the rest (the safe directions) is kept**.
    - $k_{esc}$ (`escape_gain`) defaults to 0: starting inside the boundary, the arm does not move on its own without a command, it just does not go further in.
+   - The joints that move each index are J5 (wrist), J3 (elbow) and J2·J3 (shoulder). Elbow and shoulder overlap at J3, so the constraints are not corrected one after another but solved **together**, along with the joint limits, as a small QP (`solve_constraints`).
 3. **Joint position limits** — speed towards a limit (minus a 0.05 rad margin) is reduced in proportion to the remaining distance.
 4. **Joint velocity limits** — URDF maximum speed × `velocity_limit_factor` (default 0.25). If exceeded, the whole vector is scaled by one factor so the direction is kept.
-5. **Joint acceleration limits** — the change in speed per cycle is clipped (default 5 rad/s²).
+5. **Joint acceleration limits** — the change in speed per cycle is limited (default 5 rad/s²). When this limit is hit, 2–4 are solved again together with it. If not everything can be satisfied, the acceleration limit wins and index damping is kept as far as possible.
 
 If no command arrives for `command_timeout` (0.2 s), the command is treated as zero and the arm stops. With the `position` interface, the controller integrates its last command rather than the measured position, so the command does not sag.
 
@@ -100,11 +101,11 @@ sequenceDiagram
 flowchart TB
     IN["Input: J (6x6), ẋ, q, indices s, gradients ∇s"] --> D
     D["1. damped_least_squares<br/>SVD → σmin<br/>λ on if σmin &lt; ε"] --> G{"Any index inside<br/>its zone of influence?<br/>needs_gradients"}
-    G -- "yes" --> V["2. apply_dampers<br/>if ∇s·q̇ &lt; b(s),<br/>correct along ∇s only (two passes)"]
+    G -- "yes" --> V["2. add_damper_constraints<br/>add ∇s·q̇ ≥ b(s)"]
     G -- "no" --> P
-    V --> P["3. apply_position_limits<br/>clip speed towards a limit by remaining distance"]
+    V --> P["2+3. solve_constraints<br/>nearest q̇ that satisfies the index<br/>constraints and position limits together"]
     P --> S["4. scale_to_velocity_limits<br/>scale everything by one factor if exceeded"]
-    S --> AC["5. apply_acceleration_limit<br/>clip the change from the previous cycle"]
+    S --> AC["5. if the acceleration limit is hit,<br/>solve_constraints again together with 2–4"]
     AC --> OUT["Output: q̇, σmin, λ, speed scale,<br/>ṡ, active-feature bits"]
 ```
 
@@ -271,7 +272,7 @@ The Doosan driver ([doosan-robot2](https://github.com/DoosanRobotics/doosan-robo
 | Path through the wrist singularity: inverse blows up / DLS passes through / this controller stops at the boundary | gtest (closed-loop simulation) |
 | Loads through pluginlib | gtest |
 | On controller_manager + mock hardware: activates, follows commands, stops at the boundary, stops when commands cease | CI (`.github/scripts/controller_smoke_test.sh`) |
-| Paths towards the elbow and shoulder singularities | **not done** (same formula, but only the wrist was checked in closed loop) |
+| Commands towards the elbow and shoulder singularities, poses where both overlap, 200 random commands: no boundary is crossed | gtest (closed-loop simulation) |
 | Attaching to the Doosan driver (emulator · real robot) | **not done** — follow the steps above |
 | Computation time at the real control rate (1 kHz) | **not measured** |
 

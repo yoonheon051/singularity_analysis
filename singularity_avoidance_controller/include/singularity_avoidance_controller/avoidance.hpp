@@ -9,9 +9,12 @@
 //        b(s) = escape_gain (stop − s)                                s ≤ stop  (기본 0: 더 들어가지만 않음)
 //      → 연속 시간에서 s 는 stop 에 지수적으로 다가갈 뿐 넘지 않는다. 지키지 못하면 q̇ 를 ∇s 방향으로 가장 조금 고친다.
 //      즉 '위험한 방향' 성분만 막고 나머지(안전한 방향)는 그대로 둔다.
-//   3. 관절 위치 한계: 한계 + 여유 쪽으로 가는 속도를 남은 거리에 비례해 줄임
+//      M0609 에서 지표가 걸리는 관절은 손목 J5, 팔꿈치 J3, 어깨 J2·J3 이다. 팔꿈치와 어깨가 J3 에서 겹치므로
+//      하나씩 차례로 고치면 나중 것이 먼저 것을 다시 깬다. 그래서 solve_constraints 로 한꺼번에 푼다.
+//   3. 관절 위치 한계: 한계 + 여유 쪽으로 가는 속도를 남은 거리에 비례해 줄임 (2 와 함께 품)
 //   4. 관절 속도 한계: 한 관절이라도 넘으면 전체를 같은 비율로 줄임 (방향 유지)
-//   5. 관절 가속도 한계: 이전 주기 명령과의 차이를 관절마다 자름
+//   5. 관절 가속도 한계: 이전 주기 명령과의 차이를 제한. 자른 뒤에도 2~4 가 지켜지도록 다시 한꺼번에 품.
+//      모두 지킬 수 없으면 가속도 한계가 우선이고, 2 는 가능한 만큼만 지킨다
 #pragma once
 
 #include <array>
@@ -84,10 +87,36 @@ Indices singularity_indices(const Matrix6d & J_end, const Eigen::Matrix3d & J_wr
 Vector6d damped_least_squares(const Matrix6d & J, const Vector6d & xdot, double epsilon, double lambda_max,
   double * sigma_min = nullptr, double * lambda = nullptr);
 
+/// 관절 속도에 대한 제약:  lower ≤ q̇ ≤ upper,  g[i] · q̇ ≥ b[i]  (i < count)
+struct Constraints
+{
+  Vector6d lower = Vector6d::Constant(-1e9);
+  Vector6d upper = Vector6d::Constant(1e9);
+  int count = 0;
+  std::array<Vector6d, kNumKinds> g;
+  std::array<double, kNumKinds> b{};
+  std::array<int, kNumKinds> kind{};   // 어느 지표에서 온 제약인지
+};
+
+struct Solution
+{
+  Vector6d dq = Vector6d::Zero();
+  std::uint32_t dampers = 0;   // 실제로 q̇ 를 바꾼 지표 제약 (kDamperWrist << kind)
+  bool box_active = false;     // lower·upper 에 걸린 관절이 있는지
+  int iterations = 0;
+};
+
+/// 모든 제약을 한꺼번에 지키면서 desired 에 가장 가까운 q̇ (작은 QP: min |q̇ − desired|²).
+/// lower·upper 는 항상 지킨다. 지표 제약까지 모두 지킬 수 없으면 가능한 만큼만 지킨다. 메모리를 새로 잡지 않는다
+Solution solve_constraints(const Vector6d & desired, const Constraints & c);
+
+/// 영향 구간 안의 지표마다 제약 ∇s · q̇ ≥ b(s) 를 추가
+void add_damper_constraints(Constraints & c, const Indices & s, const Gradients & grads, const Params & p);
+
 /// 2 의 하한 b(s). 영향 구간 밖이면 -inf
 double damper_bound(double s, double stop, double influence, double gain, double escape_gain);
 
-/// 2. 지표 감속. 고친 지표 종류를 비트(kDamperWrist << kind)로 돌려줌. grads 가 null 이면 하지 않음
+/// 2. 지표 감속만 따로 (관절 한계 없이). 고친 지표 종류를 비트(kDamperWrist << kind)로 돌려줌
 std::uint32_t apply_dampers(Vector6d & dq, const Indices & s, const Gradients & grads, const Params & p);
 
 /// 3. 관절 위치 한계. 고쳤으면 true
