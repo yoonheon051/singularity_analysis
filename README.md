@@ -20,6 +20,7 @@
 | 문서 | 내용 |
 |---|---|
 | [docs/theory.md](docs/theory.md) | 이론과 실험: Jacobian·가동성 타원체, 특이점 종류 분류 유도, 근접도 계산, DLS 실험 |
+| [docs/two-solutions.html](docs/two-solutions.html) | 움직여 보는 설명 페이지: 역기구학의 두 답과 팔꿈치 특이점. 파일을 받아 브라우저로 연다 (설치 필요 없음) |
 | [docs/usage.md](docs/usage.md) | 사용법 상세: launch 옵션, 토픽·파라미터, CSV, 개별 스크립트 |
 | [docs/development.md](docs/development.md) | 개발자 문서: 직접 설치, 분석 흐름, 상태 JSON 형식, 테스트·CI |
 | [singularity_analysis_cpp/README.md](singularity_analysis_cpp/README.md) | C++ 분석 노드: 실행, 구조, Python 판과 맞추는 법 |

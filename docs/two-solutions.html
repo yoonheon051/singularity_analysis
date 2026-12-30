@@ -1,0 +1,500 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>팔꿈치의 두 답</title>
+<meta name="description" content="두산 M0609 의 손목을 끌어 보며 역기구학의 두 답과 팔꿈치 특이점을 보는 페이지">
+<!--
+  팔꿈치의 두 답: M0609 의 J2·J3 만 떼어 본 평면 그림으로 역기구학의 두 답과 팔꿈치 특이점을 보여 준다.
+  - 파일 하나로 끝난다. 외부 라이브러리·글꼴·ROS 가 필요 없어 더블클릭해서 바로 열 수 있다.
+  - 계산은 id 가 kinematics 인 script 에 모아 두었고, 치수·한계·결과가 URDF 와 singularity.py 와 같은지
+    singularity_analysis/test/test_two_solutions_page.py 가 확인한다. 숫자를 바꾸면 그 시험을 돌린다.
+  - 색은 대시보드(singularity_analysis/dashboard/index.html)와 같다: 어깨 초록, 팔꿈치 주황, 손목 파랑
+-->
+<style>
+:root {
+  color-scheme: light;
+  --page: #f9f9f7; --surface: #fcfcfb; --ink: #0b0b0b; --ink-2: #52514e; --muted: #6f6d68;
+  --grid: #e1e0d9; --axis: #c3c2b7; --border: rgba(11, 11, 11, 0.10); --track: #f0efec;
+  --s-wrist: #2a78d6; --s-elbow: #eb6834; --s-shoulder: #1baf7a;
+  --critical: #d03b3b; --critical-ink: #b02a2a;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --page: #0d0d0d; --surface: #1a1a19; --ink: #f0efec; --ink-2: #c3c2b7; --muted: #9a988f;
+    --grid: #2c2c2a; --axis: #4a4a46; --border: rgba(255, 255, 255, 0.10); --track: #2c2c2a;
+    --s-wrist: #3987e5; --s-elbow: #d95926; --s-shoulder: #199e70;
+    --critical: #d03b3b; --critical-ink: #e66767;
+  }
+}
+* { box-sizing: border-box; min-width: 0; }
+body {
+  margin: 0; background: var(--page); color: var(--ink);
+  font: 16px/1.6 system-ui, -apple-system, "Segoe UI", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
+  font-variant-numeric: tabular-nums; word-break: keep-all; overflow-wrap: anywhere;
+}
+.wrap { max-width: 1180px; margin: 0 auto; padding: 28px 16px 56px; }
+h1 { font-size: clamp(26px, 4vw, 36px); line-height: 1.2; letter-spacing: -0.02em; margin: 0 0 8px; text-wrap: balance; }
+h2 { font-size: 22px; line-height: 1.3; letter-spacing: -0.01em; margin: 0 0 10px; text-wrap: balance; }
+p { margin: 0 0 12px; max-width: 68ch; }
+a { color: inherit; text-underline-offset: 3px; }
+.lead { color: var(--ink-2); margin-bottom: 20px; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+.top { display: grid; gap: 12px; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+section { margin-top: 44px; }
+.two { display: grid; gap: 28px; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+
+/* 그림 */
+#stage { display: block; width: 100%; height: clamp(260px, min(56vh, 78vw), 540px); user-select: none; }
+#stage text { font-size: 13px; font-weight: 650; fill: var(--ink); paint-order: stroke; stroke: var(--surface); stroke-width: 4px; stroke-linejoin: round; }
+#stage text.soft { font-weight: 500; fill: var(--ink-2); }
+#handle { cursor: grab; touch-action: none; outline: none; }
+#handle.drag { cursor: grabbing; }
+#handle:focus-visible .ring { stroke: var(--ink); stroke-width: 3; }
+.controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding-top: 12px; border-top: 1px solid var(--border); }
+button {
+  min-height: 44px; padding: 8px 16px; border-radius: 8px; border: 1px solid var(--axis);
+  background: var(--surface); color: var(--ink); font: inherit; font-weight: 650; cursor: pointer;
+}
+button.main { background: var(--ink); color: var(--page); border-color: var(--ink); }
+button:focus-visible, input:focus-visible, a:focus-visible { outline: 3px solid var(--s-wrist); outline-offset: 2px; }
+.speed { display: flex; align-items: center; gap: 10px; flex: 1 1 260px; font-size: 15px; }
+.speed input { flex: 1; height: 44px; accent-color: var(--s-elbow); }
+.speed output { width: 78px; text-align: right; font-weight: 650; }
+
+/* 읽는 값 */
+.read { display: flex; flex-direction: column; gap: 14px; }
+.count { font-size: 40px; font-weight: 700; line-height: 1.1; letter-spacing: -0.02em; }
+.say { color: var(--ink-2); font-size: 15px; min-height: 4.8em; }
+.say.bad { color: var(--critical-ink); font-weight: 650; }
+table { border-collapse: collapse; width: 100%; font-size: 15px; }
+th, td { text-align: right; padding: 7px 6px; border-bottom: 1px solid var(--grid); }
+th:not(:first-child), td:not(:first-child) { white-space: nowrap; }
+th:first-child, td:first-child { text-align: left; padding-left: 0; }
+th { font-weight: 600; color: var(--ink-2); font-size: 14px; }
+tr.now td { font-weight: 700; }
+.scroll { overflow-x: auto; }
+.limits { max-width: 620px; margin-top: 16px; }
+dl { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; margin: 0; font-size: 15px; }
+dt { color: var(--ink-2); }
+dd { margin: 0; font-weight: 650; text-align: right; }
+.meter { grid-column: 1 / -1; height: 10px; border-radius: 5px; background: var(--track); overflow: hidden; }
+.meter i { display: block; height: 100%; width: 0; background: var(--s-elbow); }
+.meter.over i { background: var(--critical); }
+
+/* 그래프 */
+.chartbox { position: relative; }
+#chart { display: block; width: 100%; height: 300px; touch-action: pan-y; }
+#chart text { font-size: 13px; fill: var(--ink-2); }
+#chart text.on { fill: var(--ink); font-weight: 650; paint-order: stroke; stroke: var(--page); stroke-width: 4px; }
+.tip {
+  position: absolute; top: 0; pointer-events: none; background: var(--surface); border: 1px solid var(--border);
+  border-radius: 8px; padding: 6px 10px; font-size: 13px; white-space: nowrap; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+}
+.tip[hidden] { display: none; }
+.eq { font-family: Cambria, "Times New Roman", serif; font-size: 20px; margin: 4px 0 14px; overflow-x: auto; white-space: nowrap; }
+.eq i { padding-right: 1px; }
+.note { color: var(--ink-2); font-size: 14px; }
+.controls .note { flex: 1 0 100%; margin: 0; max-width: none; }
+li { margin-bottom: 8px; max-width: 68ch; }
+ul, ol { padding-left: 22px; margin: 0 0 12px; }
+footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--grid); color: var(--ink-2); font-size: 14px; }
+@media (max-width: 860px) { .top, .two { grid-template-columns: minmax(0, 1fr); } .say { min-height: 0; } }
+@media (max-width: 480px) { .poses { font-size: 13px; } .poses th, .poses td { padding: 7px 3px; font-size: 13px; } .eq { font-size: 18px; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>같은 점에 닿는 자세는 둘, 끝까지 뻗으면 하나</h1>
+  <p class="lead">두산 M0609 의 어깨(J2)와 팔꿈치(J3)만 옆에서 본 그림입니다. 파란 손목을 끌어 보세요.
+    팔이 다 펴질수록 두 자세가 겹치고, 팔꿈치는 점점 빨리 돌아야 합니다.</p>
+
+  <div class="top">
+    <div class="card">
+      <svg id="stage" role="group" aria-label="M0609 로봇팔의 두 자세">
+        <g id="scene"></g>
+        <g id="handle" tabindex="0" role="button" aria-label="손목 목표점. 화살표 키로 5 mm 씩, Shift 와 함께 1 mm 씩 움직입니다">
+          <circle r="28" fill="transparent"/>
+          <circle class="ring" r="15" fill="var(--s-wrist)" stroke="var(--surface)" stroke-width="3"/>
+          <circle r="4" fill="var(--surface)"/>
+        </g>
+      </svg>
+      <div class="controls">
+        <button class="main" id="play" type="button">곧게 뻗기</button>
+        <button id="swap" type="button">다른 답으로 바꾸기</button>
+        <label class="speed" for="speed">손목 속도
+          <input id="speed" type="range" min="50" max="500" step="10" value="250">
+          <output id="speedOut" for="speed">250 mm/s</output>
+        </label>
+        <p class="note">‘곧게 뻗기’는 실제의 1/4 속도로 보여 주고, J3 가 속도 한계에 닿는 곳에서 멈춥니다.</p>
+      </div>
+    </div>
+
+    <div class="card read">
+      <div>
+        <div class="count" id="count">답 2개</div>
+        <div class="say" id="say" aria-live="polite"></div>
+      </div>
+      <table>
+        <thead><tr><th>팔꿈치</th><th>J2</th><th>J3</th></tr></thead>
+        <tbody id="answers"></tbody>
+      </table>
+      <dl>
+        <dt>두 팔꿈치 사이</dt><dd id="gap"></dd>
+        <dt>다 뻗기까지</dt><dd id="left"></dd>
+        <dt>1 cm 더 뻗을 때 J3 회전</dt><dd id="turn"></dd>
+        <dt>팔꿈치 지표</dt><dd id="index"></dd>
+        <dt>필요한 J3 속도</dt><dd id="rate"></dd>
+        <div class="meter" id="meter"><i></i></div>
+      </dl>
+    </div>
+  </div>
+  <noscript><p>이 그림은 JavaScript 로 계산합니다. 브라우저에서 JavaScript 를 켜 주세요.</p></noscript>
+
+  <section>
+    <h2 id="chartTitle">손목은 같은 속도인데 팔꿈치 속도는 치솟는다</h2>
+    <p>손목을 어깨에서 멀어지는 쪽으로 곧게 밀 때 J3 가 돌아야 하는 속도입니다. 위의 손목 속도를 바꾸면 곡선도 바뀝니다.</p>
+    <div class="chartbox">
+      <svg id="chart" role="img" aria-labelledby="chartTitle"></svg>
+      <div class="tip" id="tip" hidden></div>
+    </div>
+    <div class="scroll limits">
+      <table>
+        <thead><tr><th>언제</th><th>다 뻗기까지</th><th>그때 J3</th></tr></thead>
+        <tbody id="limits"></tbody>
+      </table>
+    </div>
+    <p class="note" style="margin-top:10px">J3 한계 180°/s 는 M0609 URDF 의 최고 속도입니다.
+      회피 컨트롤러는 팔꿈치 지표가 0.30 보다 작아지면 J3 가 펴지는 속도를 줄이고, 0.10 에서 더 펴지지 않게 막습니다.</p>
+  </section>
+
+  <section class="two">
+    <div>
+      <h2>왜 답이 둘인가</h2>
+      <p>팔꿈치는 어깨에서 41.1 cm, 손목에서 36.8 cm 떨어진 곳에 있어야 합니다.
+        어깨 둘레의 초록 원과 손목 둘레의 파란 원이 만나는 두 점이 그 자리입니다. 코사인 법칙으로 쓰면 이렇습니다.</p>
+      <div class="eq">cos <i>q</i><sub>3</sub> = (<i>D</i>² − <i>a</i>² − <i>b</i>²) / 2<i>ab</i></div>
+      <p>코사인 값 하나에 +<i>q</i><sub>3</sub> 과 −<i>q</i><sub>3</sub> 이 모두 맞습니다.
+        어깨와 손목 사이 거리 <i>D</i> 가 두 링크의 합 77.9 cm 가 되면 <i>q</i><sub>3</sub> = 0 하나만 남습니다.</p>
+    </div>
+    <div>
+      <h2>왜 갑자기 빨라지는가</h2>
+      <p>위 식을 시간으로 미분하면, 손목을 속도 <i>v</i> 로 뻗을 때 J3 의 속도가 나옵니다.</p>
+      <div class="eq"><i>q̇</i><sub>3</sub> = − <i>D</i> <i>v</i> / (<i>a</i> <i>b</i> sin <i>q</i><sub>3</sub>)</div>
+      <p>팔이 펴지면 분모의 sin <i>q</i><sub>3</sub> 이 0 으로 갑니다. 그래서 아무리 천천히 밀어도 끝에서는 속도가 끝없이 커집니다.
+        이 저장소의 팔꿈치 지표 <i>a</i> |sin <i>q</i><sub>3</sub>| / <i>D</i> 도 같은 sin <i>q</i><sub>3</sub> 으로 만들어, 다 뻗으면 0 이 됩니다.</p>
+    </div>
+  </section>
+
+  <section>
+    <h2>6축 전체로 보면 답은 8개</h2>
+    <p>실제 M0609 는 손의 방향까지 맞춰야 합니다. 아래 여덟 줄은 모두 손을 똑같은 위치와 방향에 둡니다.
+      어깨 2가지 × 팔꿈치 2가지 × 손목 2가지입니다.</p>
+    <div class="scroll">
+      <table class="poses" id="poses">
+        <thead><tr><th>어깨 · 팔꿈치 · 손목</th><th>J1</th><th>J2</th><th>J3</th><th>J4</th><th>J5</th><th>J6</th></tr></thead>
+        <tbody>
+          <tr><td>앞 · 위 · 그대로</td><td>20.0</td><td>25.0</td><td>70.0</td><td>30.0</td><td>50.0</td><td>−20.0</td></tr>
+          <tr><td>앞 · 위 · 뒤집기</td><td>20.0</td><td>25.0</td><td>70.0</td><td>−150.0</td><td>−50.0</td><td>160.0</td></tr>
+          <tr><td>앞 · 아래 · 그대로</td><td>20.0</td><td>90.6</td><td>−70.0</td><td>25.7</td><td>117.8</td><td>13.0</td></tr>
+          <tr><td>앞 · 아래 · 뒤집기</td><td>20.0</td><td>90.6</td><td>−70.0</td><td>−154.3</td><td>−117.8</td><td>−167.0</td></tr>
+          <tr><td>뒤 · 위 · 그대로</td><td>−158.7</td><td>−25.0</td><td>−70.0</td><td>−150.9</td><td>49.4</td><td>−18.5</td></tr>
+          <tr><td>뒤 · 위 · 뒤집기</td><td>−158.7</td><td>−25.0</td><td>−70.0</td><td>29.1</td><td>−49.4</td><td>161.5</td></tr>
+          <tr><td>뒤 · 아래 · 그대로</td><td>−158.7</td><td>−90.6</td><td>70.0</td><td>−155.4</td><td>117.6</td><td>13.5</td></tr>
+          <tr><td>뒤 · 아래 · 뒤집기</td><td>−158.7</td><td>−90.6</td><td>70.0</td><td>24.6</td><td>−117.6</td><td>−166.5</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note" style="margin-top:10px">단위는 도(°)입니다. 모두 URDF 의 관절 한계 안이지만, 바닥이나 자기 몸에 부딪히는지는 따로 확인해야 합니다.</p>
+    <ul>
+      <li><b>팔꿈치:</b> 팔을 다 뻗으면 두 답이 하나로 합쳐집니다. 위 그림이 이 경우입니다.
+        반대로 완전히 접는 자세는 J3 한계 ±150° 때문에 M0609 에서는 나오지 않습니다.</li>
+      <li><b>손목:</b> J5 가 0 이면 J4 와 J6 의 축이 겹쳐, 둘을 반대로 돌려도 손이 그대로입니다. 답이 끝없이 많아집니다.</li>
+      <li><b>어깨:</b> 손목이 J1 축 위로 오면 J1 을 돌려도 손목이 거의 제자리입니다. 손목을 옆으로 밀 방법이 사라집니다.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>그래서 로봇은 이렇게 움직인다</h2>
+    <ol>
+      <li><b>지금 자세와 가까운 답을 고릅니다.</b> 중간에 다른 답으로 넘어가면 같은 자리로 가는데도 팔 전체가 크게 돕니다.</li>
+      <li><b>다 뻗는 자리를 피합니다.</b> 작업물을 가까이 두거나, 끝 근처에서 손목 속도를 낮춥니다.</li>
+      <li><b>얼마나 가까운지 계속 봅니다.</b> 이 저장소의
+        <a href="https://github.com/yoonheon051/singularity_analysis">분석 노드와 대시보드</a>가 팔꿈치·손목·어깨 지표를 실시간으로 보여 주고,
+        <a href="https://github.com/yoonheon051/singularity_analysis/tree/main/singularity_avoidance_controller">회피 컨트롤러</a>가 지표가 경계를 넘지 않게 막습니다(실제 로봇에서는 아직 확인 전).</li>
+    </ol>
+  </section>
+
+  <footer>치수는 M0609 URDF 값입니다(상완 411 mm, 전완 368 mm). J2 의 옆 방향 어긋남 6.2 mm 는 그림에서 뺐습니다.
+    유도 과정은 <a href="https://github.com/yoonheon051/singularity_analysis/blob/main/docs/theory.md">이론 문서</a>에 있습니다.</footer>
+</div>
+
+<!-- 화면과 무관한 계산. 길이 m, 각도 rad, 속도 m/s · rad/s -->
+<script id="kinematics">
+const A = 0.411, B = 0.368, SHOULDER_Z = 0.1345;      // 상완, 전완, 바닥에서 어깨까지 (URDF joint_3, joint_4, joint_1)
+const J3_MAX = 2.618, J3_SPEED = 3.1416;              // URDF joint_3 의 각도·속도 한계
+const STOP = 0.10, INFLUENCE = 0.30;                  // 회피 컨트롤러: 이 지표에서 멈춤, 이 지표부터 감속
+const REACH_MAX = A + B;
+
+// 팔꿈치가 q3 만큼 꺾였을 때 어깨에서 손목까지의 거리, 그 반대
+const reach = (q3) => Math.sqrt(A * A + B * B + 2 * A * B * Math.cos(q3));
+const bend = (d) => Math.acos(Math.max(-1, Math.min(1, (d * d - A * A - B * B) / (2 * A * B))));
+const REACH_MIN = reach(J3_MAX);
+
+// 어깨에서 본 손목 위치 (x 앞, z 위) → 두 답 [팔꿈치 위, 팔꿈치 아래]. q2 = 0 은 상완이 수직으로 선 자세
+function answers(x, z) {
+  const q3 = bend(Math.hypot(x, z));
+  const toWrist = Math.atan2(x, z);
+  const inner = Math.atan2(B * Math.sin(q3), A + B * Math.cos(q3));
+  return [{ q2: toWrist - inner, q3 }, { q2: toWrist + inner, q3: -q3 }];
+}
+const elbow = (p) => ({ x: A * Math.sin(p.q2), z: A * Math.cos(p.q2) });
+
+// 손목을 어깨에서 멀어지는 쪽으로 속도 v 로 밀 때 J3 속도 (크기)
+const elbowSpeed = (q3, v) => v * reach(q3) / (A * B * Math.sin(q3));
+// singularity.py 의 팔꿈치 지표 = 2·3축이 손목을 미는 두 방향 사이 각의 sin
+const elbowIndex = (q3) => A * Math.abs(Math.sin(q3)) / reach(q3);
+
+// 구간 안에서 test(q3) 가 거짓에서 참으로 바뀌는 곳
+function boundary(test, lo = 1e-6, hi = Math.PI / 2) {
+  for (let i = 0; i < 60; i++) { const m = (lo + hi) / 2; if (test(m)) hi = m; else lo = m; }
+  return hi;
+}
+const bendAtLimit = (v) => boundary((q) => elbowSpeed(q, v) <= J3_SPEED);   // J3 가 속도 한계에 닿는 꺾임
+const bendAtIndex = (s) => boundary((q) => elbowIndex(q) >= s);             // 지표가 s 가 되는 꺾임
+</script>
+
+<script>
+{
+  const $ = (id) => document.getElementById(id);
+  const DEG = 180 / Math.PI, SLOW = 0.25, FLOOR = 0.06;   // 재생은 실제의 1/4 속도, 팔꿈치 높이가 6 cm 아래면 바닥에 닿음
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const num = (v, d = 1) => v.toFixed(d).replace(/^-(?=0(\.0+)?$)/, '').replace('-', '−');
+  const angle = (rad) => num(rad * DEG) + '°';
+  const still = matchMedia('(prefers-reduced-motion: reduce)');
+
+  let target = { x: 0.44, z: 0.36 };   // 어깨에서 본 손목 위치
+  let chosen = 0;                      // 0 위로 꺾기, 1 아래로 꺾기
+  let halted = false;                  // 곧게 뻗다가 속도 한계에서 멈춤
+  let frame = 0;
+  const speed = () => Number($('speed').value) / 1000;
+
+  // 닿을 수 있는 곳으로 옮긴다: 두 링크 합보다 멀거나, J3 한계보다 가깝거나, 바닥 아래면 가장 가까운 곳
+  function reachable(x, z) {
+    let d = Math.hypot(x, z) || 1e-6;
+    const k = clamp(d, REACH_MIN, REACH_MAX) / d;
+    x *= k; z *= k;
+    const low = 0.05 - SHOULDER_Z;
+    if (z < low) {
+      z = low;
+      const far = Math.sqrt(REACH_MAX ** 2 - z * z), near = Math.sqrt(REACH_MIN ** 2 - z * z);
+      x = (x < 0 ? -1 : 1) * clamp(Math.abs(x), near, far);
+    }
+    return { x, z };
+  }
+
+  // ------------------------------------------------------------ 로봇팔 그림
+  const stage = $('stage'), scene = $('scene'), handle = $('handle');
+  const view = { s: 400, x0: 0, y0: 0 };
+  const P = (p) => ({ x: view.x0 + p.x * view.s, y: view.y0 - (p.z + SHOULDER_Z) * view.s });
+  const line = (a, b, w, color, extra = '') =>
+    `<line x1="${a.x.toFixed(1)}" y1="${a.y.toFixed(1)}" x2="${b.x.toFixed(1)}" y2="${b.y.toFixed(1)}" stroke="${color}" stroke-width="${w.toFixed(1)}" stroke-linecap="round" ${extra}/>`;
+  const disc = (c, r, fill, extra = '') =>
+    `<circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="${r.toFixed(1)}" fill="${fill}" ${extra}/>`;
+  const text = (x, y, s, anchor = 'start', cls = '') =>
+    `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="${anchor}" class="${cls}">${s}</text>`;
+
+  function arm(pose, ghost) {
+    const s = P({ x: 0, z: 0 }), e = P(elbow(pose)), w = P(target), k = view.s;
+    const ink = 'var(--ink-2)', fill = 'var(--axis)';
+    const link = (a, b, width) => line(a, b, width * k + 3, ink) + line(a, b, width * k, fill);
+    return `<g ${ghost ? 'opacity="0.32"' : ''}>` + link(s, e, 0.075) + link(e, w, 0.058) +
+      disc(e, 0.045 * k, 'var(--s-elbow)', `stroke="${ink}" stroke-width="1.5"`) + '</g>';
+  }
+
+  function drawStage(poses) {
+    const W = stage.clientWidth, H = stage.clientHeight, k = view.s = Math.min(W / 1.36, H / 1.06);
+    view.x0 = W / 2 - 0.2 * k; view.y0 = H - 0.05 * k;
+    stage.setAttribute('viewBox', `0 0 ${W} ${H}`);
+    const s = P({ x: 0, z: 0 }), w = P(target), floorY = view.y0;
+    const [up, down] = poses.map((p) => P(elbow(p)));
+    const one = poses[0].q3 * DEG < 1;
+
+    let out = line({ x: 0, y: floorY }, { x: W, y: floorY }, 1.5, 'var(--axis)');
+    // 다 뻗었을 때의 거리
+    out += `<circle cx="${s.x}" cy="${s.y}" r="${REACH_MAX * k}" fill="none" stroke="var(--critical)" stroke-width="1.5" stroke-dasharray="2 6" stroke-linecap="round"/>`;
+    const rim = P({ x: REACH_MAX * Math.sin(0.3), z: REACH_MAX * Math.cos(0.3) });
+    out += text(rim.x + 8, Math.max(16, rim.y - 8), '다 뻗은 거리 77.9 cm', 'start', 'soft');
+    // 받침대
+    const base = P({ x: 0, z: -SHOULDER_Z });
+    out += line({ x: base.x, y: base.y - 0.06 * k }, s, 0.1 * k + 3, 'var(--ink-2)') + line({ x: base.x, y: base.y - 0.06 * k }, s, 0.1 * k, 'var(--axis)');
+    out += `<rect x="${base.x - 0.09 * k}" y="${base.y - 0.035 * k}" width="${0.18 * k}" height="${0.035 * k}" rx="3" fill="var(--ink-2)"/>`;
+    // 손 (아래를 보는 짧은 막대, 장식)
+    const tool = { x: w.x, y: w.y + 0.07 * k };
+    out += line(w, tool, 0.04 * k + 3, 'var(--ink-2)') + line(w, tool, 0.04 * k, 'var(--axis)');
+
+    out += arm(poses[1 - chosen], true) + arm(poses[chosen], false);
+    // 두 원과 만나는 점
+    out += `<circle cx="${s.x}" cy="${s.y}" r="${A * k}" fill="none" stroke="var(--s-shoulder)" stroke-width="2"/>`;
+    out += `<circle cx="${w.x}" cy="${w.y}" r="${B * k}" fill="none" stroke="var(--s-wrist)" stroke-width="2"/>`;
+    out += disc(s, 0.045 * k, 'var(--s-shoulder)', 'stroke="var(--ink-2)" stroke-width="1.5"');
+    for (const e of [up, down]) out += disc(e, 6, 'var(--surface)', 'stroke="var(--s-elbow)" stroke-width="3"');
+
+    // 이름표: 팔꿈치는 어깨-손목 선에서 바깥쪽으로
+    const n = { x: -(w.y - s.y), y: w.x - s.x }, len = Math.hypot(n.x, n.y) || 1;
+    const label = (e, sign, name) => {
+      const x = clamp(e.x - sign * n.x / len * 0.1 * k, 44, W - 44), y = clamp(e.y - sign * n.y / len * 0.1 * k + 5, 16, H - 8);
+      return text(x, y, name, 'middle');
+    };
+    out += one ? label(up, 1, '두 답이 겹침') : label(up, 1, '위로 꺾기') + label(down, -1, '아래로 꺾기');
+    out += text(s.x - 0.075 * k, s.y + 5, '어깨 J2', 'end');
+    const right = w.x + 90 < W;
+    out += text(w.x + (right ? 22 : -22), w.y - 14, '손목', right ? 'start' : 'end');
+    scene.innerHTML = out;
+    handle.setAttribute('transform', `translate(${w.x.toFixed(1)} ${w.y.toFixed(1)})`);
+  }
+
+  // ------------------------------------------------------------ 읽는 값
+  function drawValues(poses) {
+    const q3 = poses[0].q3, d = Math.hypot(target.x, target.z), left = Math.max(0, REACH_MAX - d), v = speed();
+    const one = q3 * DEG < 1, rate = elbowSpeed(Math.max(q3, 1e-6), v), over = rate > J3_SPEED * 1.0001;
+    $('count').textContent = one ? '답 1개' : '답 2개';
+    const say = $('say');
+    let words;
+    if (halted) words = `J3 가 속도 한계 180°/s 에 닿았습니다. 다 뻗기 ${num(left * 1000)} mm 앞입니다. 실제 로봇은 이런 곳에서 느려지거나 멈춥니다.`;
+    else if (one) words = '팔이 다 펴져 두 답이 하나로 겹쳤습니다. 여기가 팔꿈치 특이점입니다. 이 방향으로는 더 갈 수 없습니다.';
+    else if (over) words = `손목이 ${$('speed').value} mm/s 로 계속 뻗으면 J3 가 한계보다 빨리 돌아야 합니다.`;
+    else words = '두 원이 두 점에서 만납니다. 어느 쪽으로 꺾어도 손목은 같은 자리입니다.';
+    if (say.textContent !== words) say.textContent = words;
+    say.classList.toggle('bad', halted || one || over);
+
+    $('answers').innerHTML = poses.map((p, i) => {
+      const ground = elbow(p).z + SHOULDER_Z < FLOOR ? ' (바닥에 닿음)' : '';
+      return `<tr class="${i === chosen ? 'now' : ''}"><td>${i ? '아래로' : '위로'}${ground}</td><td>${angle(p.q2)}</td><td>${angle(p.q3)}</td></tr>`;
+    }).join('');
+    $('gap').textContent = num(2 * A * B * Math.sin(q3) / d * 100) + ' cm';
+    $('left').textContent = left < 0.1 ? num(left * 1000) + ' mm' : num(left * 100) + ' cm';
+    $('turn').textContent = left > 0.01 ? angle(q3 - bend(d + 0.01)) : '더 못 뻗음';
+    $('index').textContent = num(elbowIndex(q3), 2);
+    $('rate').textContent = rate * DEG > 999 ? '999°/s 넘음' : `${num(rate * DEG, 0)}°/s`;
+    $('meter').classList.toggle('over', over || halted);
+    $('meter').firstElementChild.style.width = Math.min(100, rate / J3_SPEED * 100) + '%';
+  }
+
+  // ------------------------------------------------------------ J3 속도 그래프
+  const chart = $('chart'), tip = $('tip');
+  const X_MAX = 0.12, Y_MAX = 360;   // 다 뻗기까지 12 cm, 360°/s 까지
+  const M = { l: 48, r: 14, t: 26, b: 46 };
+  let hover = null;
+  function drawChart() {
+    const W = chart.clientWidth, H = chart.clientHeight, v = speed();
+    const X = (left) => W - M.r - left / X_MAX * (W - M.l - M.r), Y = (r) => H - M.b - r / Y_MAX * (H - M.t - M.b);
+    const rateAt = (left) => elbowSpeed(Math.max(bend(REACH_MAX - left), 1e-6), v) * DEG;
+    chart.setAttribute('viewBox', `0 0 ${W} ${H}`);
+    let out = '';
+    // 감속 구간과 경계
+    const slow = REACH_MAX - reach(bendAtIndex(INFLUENCE)), stop = REACH_MAX - reach(bendAtIndex(STOP));
+    out += `<rect x="${X(slow)}" y="${M.t}" width="${X(stop) - X(slow)}" height="${H - M.t - M.b}" fill="var(--track)"/>`;
+    for (const r of [0, 90, 180, 270, 360]) {
+      out += `<line x1="${M.l}" x2="${W - M.r}" y1="${Y(r)}" y2="${Y(r)}" stroke="var(--grid)"/>` + text(M.l - 8, Y(r) + 4, r, 'end');
+    }
+    for (const mm of W < 520 ? [120, 80, 40, 0] : [120, 100, 80, 60, 40, 20, 0]) out += text(X(mm / 1000), H - M.b + 20, mm, 'middle');
+    out += text(M.l - 40, 14, 'J3 속도 (°/s)') + text(W - M.r, H - 6, '다 뻗기까지 남은 거리 (mm)', 'end');
+    out += `<line x1="${X(stop)}" x2="${X(stop)}" y1="${M.t}" y2="${H - M.b}" stroke="var(--ink-2)" stroke-width="1.5" stroke-dasharray="4 4"/>`;
+    out += text(X(stop) - 6, H - M.b - 10, '회피 컨트롤러 감속 구간', 'end');
+    out += `<line x1="${M.l}" x2="${W - M.r}" y1="${Y(180)}" y2="${Y(180)}" stroke="var(--critical)" stroke-width="2"/>` + text(M.l + 6, Y(180) - 8, 'J3 속도 한계 180°/s');
+    // 곡선
+    const pts = [];
+    for (let i = 0; i <= 400; i++) {
+      const left = X_MAX * (1 - i / 400) ** 2, r = rateAt(left);
+      if (r > Y_MAX) { pts.push(`${X(left).toFixed(1)},${M.t}`); break; }
+      pts.push(`${X(left).toFixed(1)},${Y(r).toFixed(1)}`);
+    }
+    out += `<polyline points="${pts.join(' ')}" fill="none" stroke="var(--s-elbow)" stroke-width="2.5" stroke-linejoin="round"/>`;
+    // 지금 위치
+    const left = Math.max(0, REACH_MAX - Math.hypot(target.x, target.z));
+    if (left <= X_MAX) {
+      const r = Math.min(rateAt(left), Y_MAX);
+      out += disc({ x: X(left), y: Y(r) }, 7, 'var(--s-elbow)', 'stroke="var(--page)" stroke-width="2"');
+      out += text(X(left) - 12, Y(r) - 10, '지금', 'end', 'on');
+    }
+    if (hover !== null) {
+      const l = clamp((W - M.r - hover) / (W - M.l - M.r) * X_MAX, 0, X_MAX), r = rateAt(l);
+      out += `<line x1="${X(l)}" x2="${X(l)}" y1="${M.t}" y2="${H - M.b}" stroke="var(--ink-2)"/>`;
+      if (r <= Y_MAX) out += disc({ x: X(l), y: Y(r) }, 5, 'var(--s-elbow)', 'stroke="var(--page)" stroke-width="2"');
+      tip.textContent = `${num(l * 1000, 0)} mm 남음: ${r > 9999 ? '한없이 빠름' : num(r, 0) + '°/s'}`;
+      tip.hidden = false;
+      tip.style.left = clamp(X(l) - tip.offsetWidth / 2, 0, W - tip.offsetWidth) + 'px';
+    } else tip.hidden = true;
+    chart.innerHTML = out;
+  }
+
+  function draw() {
+    const poses = answers(target.x, target.z);
+    $('speedOut').textContent = $('speed').value + ' mm/s';
+    drawStage(poses); drawValues(poses); drawChart();
+  }
+
+  // ------------------------------------------------------------ 조작
+  function stop() { cancelAnimationFrame(frame); frame = 0; $('play').textContent = '곧게 뻗기'; }
+  function moveTo(x, z) { stop(); halted = false; target = reachable(x, z); draw(); }
+  function fromPointer(e) {
+    const r = stage.getBoundingClientRect();
+    return [(e.clientX - r.left - view.x0) / view.s, (view.y0 - (e.clientY - r.top)) / view.s - SHOULDER_Z];
+  }
+  handle.addEventListener('pointerdown', (e) => { handle.setPointerCapture(e.pointerId); handle.classList.add('drag'); stop(); });
+  handle.addEventListener('pointermove', (e) => { if (handle.hasPointerCapture(e.pointerId)) moveTo(...fromPointer(e)); });
+  for (const t of ['pointerup', 'pointercancel']) handle.addEventListener(t, () => handle.classList.remove('drag'));
+  handle.addEventListener('keydown', (e) => {
+    const way = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[e.key];
+    if (!way) return;
+    e.preventDefault();
+    const d = e.shiftKey ? 0.001 : 0.005;
+    moveTo(target.x + way[0] * d, target.z + way[1] * d);
+  });
+  $('swap').addEventListener('click', () => { chosen = 1 - chosen; draw(); });
+  $('speed').addEventListener('input', () => { if (!frame) halted = false; draw(); });
+
+  $('play').addEventListener('click', () => {
+    if (frame) { stop(); return; }
+    halted = false;
+    // 지금 방향 그대로 뻗되, 끝에서 손목이 바닥 아래로 가지 않는 각도까지만. 이미 많이 뻗었으면 조금 당겨서 시작
+    const most = Math.acos((0.05 - SHOULDER_Z) / REACH_MAX);
+    const way = clamp(Math.atan2(target.x, target.z), -most, most);
+    let d = Math.hypot(target.x, target.z), last = 0;
+    if (REACH_MAX - d < 0.15) d = 0.5;
+    const put = () => { target = { x: d * Math.sin(way), z: d * Math.cos(way) }; };
+    const end = () => reach(bendAtLimit(speed()));   // 재생 중에 속도를 바꿔도 맞게
+    const finish = () => { d = Math.min(Math.max(d, 0), end()); put(); stop(); halted = true; draw(); };
+    if (still.matches) { d = end(); finish(); return; }
+    $('play').textContent = '멈추기';
+    const tick = (now) => {
+      if (last) d += speed() * SLOW * Math.min(0.05, (now - last) / 1000);
+      last = now;
+      if (d >= end()) { finish(); return; }
+      put(); draw();
+      frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+  });
+
+  chart.addEventListener('pointermove', (e) => { hover = e.clientX - chart.getBoundingClientRect().left; drawChart(); });
+  chart.addEventListener('pointerleave', () => { hover = null; drawChart(); });
+
+  $('limits').innerHTML = [50, 100, 250, 500].map((mm) => {
+    const q = bendAtLimit(mm / 1000);
+    return `<tr><td>손목 ${mm} mm/s 로 뻗다가 J3 속도 한계에 닿을 때</td><td>${num((REACH_MAX - reach(q)) * 1000)} mm</td><td>${angle(q)}</td></tr>`;
+  }).join('') + (() => {
+    const q = bendAtIndex(STOP);
+    return `<tr><td>회피 컨트롤러가 막는 경계 (지표 0.10)</td><td>${num((REACH_MAX - reach(q)) * 1000)} mm</td><td>${angle(q)}</td></tr>`;
+  })();
+
+  const resized = new ResizeObserver(draw);
+  resized.observe(stage); resized.observe(chart);
+  draw();
+}
+</script>
+</body>
+</html>

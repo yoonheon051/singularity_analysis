@@ -20,6 +20,7 @@ It works both in simulation (joint sliders) and on the real robot.
 | Document | Contents |
 |---|---|
 | [docs/theory.md](docs/theory.md) | Theory and experiments: Jacobian · manipulability ellipsoids, derivation of the singularity types, proximity, DLS experiment (Korean) |
+| [docs/two-solutions.html](docs/two-solutions.html) | Interactive page: the two inverse kinematics solutions and the elbow singularity. Download and open it in a browser, no install (Korean) |
 | [docs/usage.md](docs/usage.md) | Detailed usage: launch options, topics · parameters, CSV, individual scripts (Korean) |
 | [docs/development.md](docs/development.md) | Developer notes: manual install, analysis flow, status JSON format, tests · CI (Korean) |
 | [singularity_analysis_cpp/README.md](singularity_analysis_cpp/README.md) | C++ analyzer node: running, structure, keeping it in step with Python (Korean) |
