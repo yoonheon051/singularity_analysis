@@ -125,6 +125,7 @@ colcon test --packages-select singularity_analysis && colcon test-result --verbo
 | `test_scripts.py` | `visualize_results`, `calculate_jacobian`, `plot_ellipsoid`, `velocity_demo` 가 끝까지 돌고 결과 파일을 남기는지 |
 | `test_dashboard.py` | 물리량·근접도·도달 예상 시간·벗어나는 방향, 기울기 vs 중앙 차분, 상태 JSON 에 inf 가 없는지, `/singularity/status` 빈도 제한·관절 속도 추정, NaN·무한대 관절값이 와도 상태가 끊기지 않는지, 관절별 위험도, 로봇팔 그림용 기하, 실제 로봇 파라미터, 대시보드 웹 서버 |
 | `test_unity_contract.py` | `/singularity/status` JSON 이 Unity 뷰어의 예시 파일과 같은 모양인지, Unity 가 쓰는 값이 채워지는지 |
+| `test_two_solutions_page.py` | 설명 페이지 `docs/two-solutions.html` 의 치수·한계가 URDF·임계값과 같은지, 페이지의 JavaScript 계산(node 로 실행, 없으면 건너뜀)이 URDF Jacobian 과 같은지, 여덟 자세 표가 같은 손 위치·방향인지 |
 | `singularity_analysis_cpp/test/test_singularity.cpp` | C++ 판 (gtest, `colcon test --packages-select singularity_analysis_cpp`): 12개 자세에서 Jacobian·지표·타원체·기울기·`/singularity/status` 전체가 Python 판 기준값(`reference.json`)과 같은지 |
 | `singularity_analysis_cpp/test/test_joint_velocity.cpp` | C++ 판의 관절 속도 추정: velocity 그대로 쓰기, 차분·평활, 오래 끊겼을 때 다시 시작, NaN·무한대 velocity 대신 추정 |
 | `test_toolbox.py` | **실제 Robotics Toolbox** 와 교차 검증: fkine·Jacobian·분석 결과가 `ReferenceRobot` 과 같은지, 원본 URDF 의 끝 링크가 둘인지, RG2 xacro, [이론 문서](theory.md#속도-명령-폭주와-감쇠-최소제곱-dls)의 DLS 숫자 재현. Toolbox 가 없으면 건너뜀 |
