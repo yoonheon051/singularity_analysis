@@ -37,11 +37,11 @@ int main(int argc, char ** argv)
     {"DLS", sa::Method::kAvoidance, &dls},
     {"DLS + 지표 감속 (이 컨트롤러)", sa::Method::kAvoidance, &full},
   };
-  std::printf("| 방법 | 최대 관절 속도 (rad/s) | 최대 경로 오차 (mm) | 최소 손목 지표 | 끝 q5 (rad) |\n|---|---|---|---|---|\n");
+  std::printf("| 방법 | 최대 관절 속도 (rad/s) | 최대 경로 오차 (mm) | 최대 자세 오차 (°) | 최소 손목 지표 | 끝 q5 (rad) |\n|---|---|---|---|---|---|\n");
   for (const auto & row : rows) {
     const auto r = sa::simulate_line(kin, row.m, *row.p);
-    std::printf("| %s | %.2f | %.2f | %.4f | %+.3f |\n", row.name, r.max_joint_speed, r.max_position_error,
-      r.min_index[sa::kWrist], r.final_q5);
+    std::printf("| %s | %.2f | %.2f | %.2f | %.4f | %+.3f |\n", row.name, r.max_joint_speed, r.max_position_error,
+      r.max_rotation_error, r.min_index[sa::kWrist], r.final_q5);
   }
   return 0;
 }

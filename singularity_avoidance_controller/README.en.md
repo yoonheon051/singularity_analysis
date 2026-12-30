@@ -21,12 +21,14 @@ It takes an end-effector velocity command (Twist) and produces joint commands th
 
    - $s_{stop}$ is the dashboard's "near singularity" boundary (wrist 0.10 ≈ 5.7°, elbow 0.10, shoulder 0.05 ≈ 3.9 cm); $s_{infl} = 3 s_{stop}$ is where the dashboard proximity is 0%.
    - The allowed approach speed shrinks to 0 at the boundary, so in continuous time the index never crosses it.
-   - When the condition is violated, $\dot{q}$ is corrected by the smallest amount, along $\nabla_q s$ only. In other words **only the approaching component is removed; the rest (the safe directions) is kept**.
+   - The joints cannot slow down faster than the acceleration limit, though, so at high speed it is too late to start slowing inside the zone of influence. Outside the zone, too, the approach is therefore kept below **the speed that can still be stopped in the remaining distance**, $\sqrt{2 \cdot 0.8\,a \cdot \text{remaining angle}}$ (`braking_bound`; $a$ is `max_joint_acceleration`, 0.8 leaves some reserve).
+   - When the condition is violated, $\dot{q}$ is corrected so that **the hand's motion deviates least from the command** ($\min \|J(\dot{q} - \dot{q}_{dls})\|^2 + 0.1^2\|\dot{q} - \dot{q}_{dls}\|^2$). In other words **only the approaching component is removed; the rest (the safe directions) is kept**.
+   - The smallest change in joint speed is the wrong choice. The elbow index depends on J3 alone, so only J3 would stop while its partner J2 kept turning, and the hand would swing sideways, where nobody commanded it ([before and after](#how-the-hand-moves-at-the-boundary)).
    - $k_{esc}$ (`escape_gain`) defaults to 0: starting inside the boundary, the arm does not move on its own without a command, it just does not go further in.
-   - The joints that move each index are J5 (wrist), J3 (elbow) and J2·J3 (shoulder). Elbow and shoulder overlap at J3, so the constraints are not corrected one after another but solved **together**, along with the joint limits, as a small QP (`solve_constraints`).
-3. **Joint position limits** — speed towards a limit (minus a 0.05 rad margin) is reduced in proportion to the remaining distance.
+   - The joints that move each index are J5 (wrist), J3 (elbow) and J2·J3 (shoulder). Elbow and shoulder overlap at J3, so the constraints are not corrected one after another but solved **together**, along with the joint limits, as a small QP (`solve_constraints_in_task`; `solve_constraints` then enforces whatever is left over).
+3. **Joint position limits** — speed towards a limit (minus a 0.05 rad margin) is reduced in proportion to the remaining distance, and also kept low enough to stop within that distance.
 4. **Joint velocity limits** — URDF maximum speed × `velocity_limit_factor` (default 0.25). If exceeded, the whole vector is scaled by one factor so the direction is kept.
-5. **Joint acceleration limits** — the change in speed per cycle is limited (default 5 rad/s²). When this limit is hit, 2–4 are solved again together with it. If not everything can be satisfied, the acceleration limit wins and index damping is kept as far as possible.
+5. **Joint acceleration limits** — the change in speed per cycle is limited (default 5 rad/s²). All joints are reduced by one factor so the hand does not jerk sideways when starting. When this limit is hit, 2–4 are solved again together with it. If not everything can be satisfied, the acceleration limit wins and index damping is kept as far as possible.
 
 If no command arrives for `command_timeout` (0.2 s), the command is treated as zero and the arm stops. With the `position` interface, the controller integrates its last command rather than the measured position, so the command does not sag.
 
@@ -100,16 +102,16 @@ sequenceDiagram
 ```mermaid
 flowchart TB
     IN["Input: J (6x6), ẋ, q, indices s, gradients ∇s"] --> D
-    D["1. damped_least_squares<br/>SVD → σmin<br/>λ on if σmin &lt; ε"] --> G{"Any index inside<br/>its zone of influence?<br/>needs_gradients"}
-    G -- "yes" --> V["2. add_damper_constraints<br/>add ∇s·q̇ ≥ b(s)"]
+    D["1. damped_least_squares<br/>SVD → σmin<br/>λ on if σmin &lt; ε"] --> G{"Any index inside its zone<br/>of influence, or close enough<br/>that braking matters?<br/>needs_gradients"}
+    G -- "yes" --> V["2. add_damper_constraints<br/>add ∇s·q̇ ≥ b(s)<br/>(no faster than can still be stopped)"]
     G -- "no" --> P
-    V --> P["2+3. solve_constraints<br/>nearest q̇ that satisfies the index<br/>constraints and position limits together"]
+    V --> P["2+3. solve_constraints_in_task → solve_constraints<br/>satisfy the index constraints and position limits together,<br/>with the hand deviating least from the command"]
     P --> S["4. scale_to_velocity_limits<br/>scale everything by one factor if exceeded"]
-    S --> AC["5. if the acceleration limit is hit,<br/>solve_constraints again together with 2–4"]
+    S --> AC["5. if the acceleration limit is hit, shrink the change by one factor<br/>and solve_constraints again together with 2–4"]
     AC --> OUT["Output: q̇, σmin, λ, speed scale,<br/>ṡ, active-feature bits"]
 ```
 
-The gradient $\nabla_q s$ is a forward difference that needs 12 more Jacobians, so it is computed only when some index has entered its zone of influence.
+The gradient $\nabla_q s$ is a forward difference that needs 12 more Jacobians, so it is computed only when some index has entered its zone of influence, or is so close that an approach at maximum speed could not be stopped in time. With the velocity limit at 100% that is almost every cycle.
 
 ### 4. How the files connect
 
@@ -166,14 +168,34 @@ flowchart TB
 The `velocity_demo` scenario (end-effector orientation fixed, 25 cm straight down at 5 cm/s, a path through the wrist singularity), integrated in closed loop with this controller's math.
 CI recomputes it on every run and writes the table to the job summary (`ros2 run singularity_avoidance_controller line_through_singularity <URDF>`).
 
-| Method | Max joint speed | Max path error | Min wrist index | Final q5 |
-|---|---|---|---|---|
-| Inverse $J^{-1}$ | **5,558 rad/s** (blow-up) | 0.63 mm | 0.0000 | −0.336 rad (passes through) |
-| DLS only | 0.21 rad/s | 0.49 mm | 0.0000 | −0.335 rad (**still passes through**) |
-| DLS + index damping (this controller) | 0.21 rad/s | 47.3 mm | **0.1000** | **+0.100 rad (stops at the boundary)** |
+| Method | Max joint speed | Max path error | Max orientation error | Min wrist index | Final q5 |
+|---|---|---|---|---|---|
+| Inverse $J^{-1}$ | **5,558 rad/s** (blow-up) | 0.63 mm | 0.17° | 0.0000 | −0.336 rad (passes through) |
+| DLS only | 0.21 rad/s | 0.49 mm | 0.01° | 0.0000 | −0.335 rad (**still passes through**) |
+| DLS + index damping (this controller) | 0.21 rad/s | 122.3 mm | 3.41° | **0.1000** | **+0.100 rad (stops at the boundary)** |
 
-The inverse and DLS values match the Python `velocity_demo` results. This controller stops moving in that direction as soon as the wrist index reaches the 0.10 boundary, and the path it can no longer follow shows up as error (47 mm).
+The inverse and DLS values match the Python `velocity_demo` results. This controller stops moving in that direction as soon as the wrist index reaches the 0.10 boundary, and the path it can no longer follow shows up as error (122 mm).
+In front of the wrist singularity the hand cannot keep both its position and its orientation. The position error used to be smaller (47.3 mm), but only because the hand tilted by 23.8° without being told to.
 The CI run on mock hardware with the same command (5 cm/s down for 6 s) stopped at the same place: minimum wrist index 0.1000, final q5 = +0.100 rad.
+
+### How the hand moves at the boundary
+
+A constant straight-line velocity command (about 5 cm/s, hand orientation unchanged) held for several seconds, before and after the fix (velocity limit 25%, acceleration limit 5 rad/s², closed-loop simulation).
+"Hand speed / command" is the maximum of $\|J\dot{q}\| / \|\dot{x}\|$; at 1 or below, the hand never moved faster than commanded.
+
+| Command | | Distance along the command | Distance off to the side | Hand tilt | Hand speed / command |
+|---|---|---|---|---|---|
+| Stretch the arm straight (elbow, 4 s) | before | −43.6 mm | 255.0 mm | 51.2° | 10.36 |
+| | **after** | 111.7 mm | 0.8 mm | 0.4° | 1.00 |
+| Pull in towards the shoulder axis (shoulder, 4 s) | before | 134.1 mm | 30.4 mm | 8.0° | 1.98 |
+| | **after** | 127.8 mm | 1.0 mm | 0.2° | 1.00 |
+| Fold J3 up to its limit (4 s) | before | 144.0 mm | 9.7 mm | 14.0° | 2.77 |
+| | **after** | 119.1 mm | 13.3 mm | 0.9° | 1.00 |
+| Move down (wrist, 6 s) | before | 351.1 mm | 8.9 mm | 30.9° | 3.01 |
+| | **after** | 165.0 mm | **77.4 mm** | 4.4° | 0.97 |
+
+At the wrist the sideways distance actually grew. The blocked direction there is a mix of "down", "sideways" and "tilt", so removing just that component makes the hand slide diagonally along the boundary.
+Before the fix it tilted by 30.9° and went down further than commanded (300 mm). If sliding along the boundary is not acceptable for a task, the program sending the commands has to watch the index in `~/state` and stop.
 
 ## Running
 
@@ -230,7 +252,7 @@ Defaults and comments are in [`config/m0609_controllers.yaml`](config/m0609_cont
 | `max_joint_velocity` | (none) | six values given directly; otherwise URDF limit × `velocity_limit_factor` |
 | `velocity_limit_factor` | 0.25 | |
 | `position_margin`, `position_gain` | 0.05 rad, 10 1/s | joint position limits |
-| `max_joint_acceleration` | 5.0 rad/s² | 0 disables |
+| `max_joint_acceleration` | 5.0 rad/s² | 0 disables. The braking distance in front of the boundaries is based on it, so it must be a value the robot can really deliver |
 | `state_publish_rate` | 50 Hz | `~/state` |
 
 ### `~/state` (std_msgs/Float64MultiArray)
@@ -272,7 +294,11 @@ The Doosan driver ([doosan-robot2](https://github.com/DoosanRobotics/doosan-robo
 | Path through the wrist singularity: inverse blows up / DLS passes through / this controller stops at the boundary | gtest (closed-loop simulation) |
 | Loads through pluginlib | gtest |
 | On controller_manager + mock hardware: activates, follows commands, stops at the boundary, stops when commands cease | CI (`.github/scripts/controller_smoke_test.sh`) |
-| Commands towards the elbow and shoulder singularities, poses where both overlap, 200 random commands: no boundary is crossed | gtest (closed-loop simulation) |
+| Commands towards the elbow and shoulder singularities, poses where both overlap, 200 random commands: no boundary is crossed and the hand never moves faster than commanded | gtest (closed-loop simulation) |
+| Stretching the arm straight, or reaching the J3 limit, does not swing or tilt the hand | gtest (closed-loop simulation) |
+| Fast commands (0.25 and 0.5 m/s) with the velocity limit raised to 100%: stops in time, crossing neither a boundary nor a joint position limit | gtest (closed-loop simulation). In a separate set of 150 random commands per speed, 52 and 110 crossed before braking distance was taken into account, 0 and 0 after |
+| Commands of 1 m/s + 2 rad/s with the velocity limit at 100% | **rarely cross a boundary** — 5 of 150 (130 before braking distance was taken into account). All were at the shoulder boundary with the arm folded and J2 turning fast: J2 and J3 turn together and the change of the gradient on the way is not predicted |
+| Whether the hand follows the command with the velocity limit at 100% | **it can move faster than commanded** — up to 3.6 times in simulated 0.25 m/s commands, because the acceleration limit cannot keep up with the joint speed changes that are needed. At the default 25% it stays at 1.00 or below |
 | Attaching to the Doosan driver (emulator · real robot) | **not done** — follow the steps above |
 | Computation time at the real control rate (1 kHz) | **not measured** |
 
