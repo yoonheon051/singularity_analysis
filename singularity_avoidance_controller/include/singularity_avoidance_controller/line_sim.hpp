@@ -36,6 +36,11 @@ struct TwistSimResult
   double max_joint_speed = 0;         // rad/s
   double max_joint_acceleration = 0;  // rad/s²
   Vector6d final_q = Vector6d::Zero();
+  // 손이 명령대로 움직였는지
+  double max_twist_ratio = 0;         // |J q̇| / |ẋ| 의 최댓값. 1 이하면 손이 명령보다 크게 움직인 적이 없음
+  double along = 0;                   // 명령한 직선 방향으로 간 거리 (mm). ẋ 에 직선 성분이 없으면 0
+  double sideways = 0;                // 그 직선에서 옆으로 벗어난 거리의 최댓값 (mm)
+  double rotation = 0;                // 처음 자세에서 돌아간 각 (deg)
 };
 
 /// q0 에서 일정한 말단 속도 명령 xdot 을 계속 주면서 step() 을 닫힌 루프로 적분

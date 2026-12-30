@@ -2,7 +2,8 @@
 //   1. 지표·Jacobian 이 분석 패키지 C++ 판(singularity_analysis_cpp)과 같은지
 //   2. DLS · 지표 감속 · 관절 한계가 각각 약속대로 동작하는지
 //   3. 손목 특이점을 지나가는 직선 경로(velocity_demo.py 상황)를 닫힌 루프로: 역행렬은 폭주, 이 컨트롤러는 경계를 넘지 않음
-//   4. 팔꿈치·어깨 특이점, 그리고 둘이 겹치는 자세로 가는 명령을 닫힌 루프로: 어느 경계도 넘지 않음
+//   4. 팔꿈치·어깨 특이점, 그리고 둘이 겹치는 자세로 가는 명령을 닫힌 루프로: 어느 경계도 넘지 않고,
+//      손이 명령보다 크게 움직이지도 않음 (경계 앞에서 옆으로 휘둘리지 않음)
 #include <gtest/gtest.h>
 
 #include <cmath>
@@ -63,6 +64,7 @@ void expect_never_crosses(const sa::TwistSimResult & r, const sa::Params & p, co
   }
   EXPECT_LE(r.max_joint_acceleration, p.max_acceleration + 1e-6) << what;
   EXPECT_LE(r.max_joint_speed, p.max_velocity.maxCoeff() + 1e-9) << what;
+  EXPECT_LE(r.max_twist_ratio, 1.01) << what << ": 손이 명령보다 크게 움직임";
 }
 }  // namespace
 
@@ -255,6 +257,53 @@ TEST(Solver, BoxWinsWhenConstraintIsImpossible)
   EXPECT_DOUBLE_EQ(r.dq(0), 0.2);
 }
 
+// 팔꿈치 경계에서 곧게 뻗는 명령: J3 만 줄이면 J2 가 남아 손이 옆으로 돈다. 말단 기준으로 고치면 J2 도 같이 줄어야 함
+TEST(Solver, TaskSpaceStopsPairedJoint)
+{
+  sa::ArmKinematics kin(urdf());
+  const sa::Vector6d q = vec6(0, 0.75, 0.2, 0, 1.0, 0);
+  sa::Matrix6d J;
+  Eigen::Matrix3d Jw;
+  kin.jacobians(q, J, Jw);
+  const sa::Indices s = sa::singularity_indices(J, Jw);
+  sa::Gradients g;
+  kin.gradients(q, s, g);
+  sa::Constraints c;
+  c.count = 1;
+  c.g[0] = g[sa::kElbow];
+  c.b[0] = 0.0;   // 더 펴지지 못함
+  c.kind[0] = sa::kElbow;
+
+  // 어깨에서 손목 중심 쪽으로 5 cm/s, 손 방향은 그대로
+  const double x = 0.411 * std::sin(q(1)) + 0.368 * std::sin(q(1) + q(2));
+  const double z = 0.411 * std::cos(q(1)) + 0.368 * std::cos(q(1) + q(2));
+  const sa::Vector6d xdot = vec6(x, 0, z, 0, 0, 0) * (0.05 / std::hypot(x, z));
+  const sa::Vector6d d = J.colPivHouseholderQr().solve(xdot);
+  ASSERT_GT(std::abs(d(1)), 0.1);   // J2 도 크게 도는 명령인지
+
+  const auto joint = sa::solve_constraints(d, c);
+  EXPECT_NEAR(joint.dq(1), d(1), 1e-6);            // 관절 기준: J2 가 그대로 남음
+  EXPECT_GT((J * joint.dq).norm(), 3 * xdot.norm());   // 그래서 손이 명령보다 훨씬 빨리 옆으로 감
+
+  const auto task = sa::solve_constraints_in_task(d, c, J);
+  EXPECT_GE(c.g[0].dot(task.dq), -1e-9);
+  EXPECT_LT((J * task.dq).norm(), 0.2 * xdot.norm());   // 곧게 뻗는 것만 막히므로 거의 멈춤
+  EXPECT_EQ(task.dampers, static_cast<std::uint32_t>(sa::kDamperElbow));
+  EXPECT_FALSE(task.box_active);
+
+  // 제약 하나일 때의 정확한 답: d + M⁻¹ g (b − g·d) / (gᵀ M⁻¹ g),  M = Jᵀ J + kJointCost² I
+  const sa::Matrix6d M = J.transpose() * J + sa::kJointCost * sa::kJointCost * sa::Matrix6d::Identity();
+  const sa::Vector6d Mg = M.inverse() * c.g[0];
+  const sa::Vector6d exact = d - Mg * (c.g[0].dot(d) / c.g[0].dot(Mg));
+  EXPECT_LT((task.dq - exact).norm(), 1e-8);
+
+  // 경계를 따라가는 명령은 그대로 둠
+  const sa::Vector6d along = J.colPivHouseholderQr().solve(vec6(0, 0.05, 0, 0, 0, 0));
+  const auto free = sa::solve_constraints_in_task(along * (c.g[0].dot(along) >= 0 ? 1.0 : -1.0), c, J);
+  EXPECT_EQ(free.dampers, 0u);
+  EXPECT_NEAR((J * free.dq).norm(), 0.05, 1e-9);
+}
+
 TEST(Limits, PositionVelocityAcceleration)
 {
   sa::Params p;
@@ -273,11 +322,14 @@ TEST(Limits, PositionVelocityAcceleration)
   EXPECT_DOUBLE_EQ(v(0), 1.0);
   EXPECT_DOUBLE_EQ(v(1), 0.5);   // 방향 유지
 
-  sa::Vector6d a = vec6(1.0, -1.0, 0.001, 0, 0, 0);
+  sa::Vector6d a = vec6(1.0, -1.0, 0.1, 0, 0, 0);
   EXPECT_TRUE(sa::apply_acceleration_limit(a, sa::Vector6d::Zero(), 5.0, 0.002));
   EXPECT_DOUBLE_EQ(a(0), 0.01);
   EXPECT_DOUBLE_EQ(a(1), -0.01);
-  EXPECT_DOUBLE_EQ(a(2), 0.001);
+  EXPECT_DOUBLE_EQ(a(2), 0.001);   // 다른 관절도 같은 비율로 → 방향 유지
+  sa::Vector6d small = vec6(0.505, 0, 0, 0, 0, 0);
+  EXPECT_FALSE(sa::apply_acceleration_limit(small, vec6(0.5, 0, 0, 0, 0, 0), 5.0, 0.002));   // 한계 안이면 그대로
+  EXPECT_DOUBLE_EQ(small(0), 0.505);
 }
 
 TEST(LineThroughWristSingularity, InverseExplodesAvoidanceHolds)
@@ -297,8 +349,8 @@ TEST(LineThroughWristSingularity, InverseExplodesAvoidanceHolds)
     inv.max_joint_speed, inv.max_position_error, inv.min_index[0], inv.final_q5);
   std::printf("DLS:           최대 관절 속도 %10.2f rad/s, 최대 경로 오차 %7.2f mm, 최소 손목 지표 %.4f, 끝 q5 %+.3f\n",
     d.max_joint_speed, d.max_position_error, d.min_index[0], d.final_q5);
-  std::printf("DLS + 감속:    최대 관절 속도 %10.2f rad/s, 최대 경로 오차 %7.2f mm, 최소 손목 지표 %.4f, 끝 q5 %+.3f\n",
-    f.max_joint_speed, f.max_position_error, f.min_index[0], f.final_q5);
+  std::printf("DLS + 감속:    최대 관절 속도 %10.2f rad/s, 최대 경로 오차 %7.2f mm, 최소 손목 지표 %.4f, 끝 q5 %+.3f, 최대 자세 오차 %.2f°\n",
+    f.max_joint_speed, f.max_position_error, f.min_index[0], f.final_q5, f.max_rotation_error);
 
   // 역행렬: 특이점에서 폭주 (Python velocity_demo 는 5,558 rad/s)
   EXPECT_GT(inv.max_joint_speed, 100.0);
@@ -314,6 +366,8 @@ TEST(LineThroughWristSingularity, InverseExplodesAvoidanceHolds)
   EXPECT_GT(f.final_q5, 0.0);
   const sa::Vector6d lim = sa::m0609_velocity_limits();
   EXPECT_LE(f.max_joint_speed, lim.maxCoeff() + 1e-9);
+  EXPECT_LT(f.max_joint_speed, 1.0);      // 경계에서 J4·J6 이 반대로 헛돌지 않음 (관절 비용이 없으면 2.9 rad/s)
+  EXPECT_LT(f.max_rotation_error, 5.0);   // 막힌 만큼 덜 갈 뿐 손이 크게 기울지 않음
 }
 
 TEST(TwistTowardSingularity, ElbowStopsAtBoundary)
@@ -326,6 +380,41 @@ TEST(TwistTowardSingularity, ElbowStopsAtBoundary)
   expect_never_crosses(r, p, "elbow");
   EXPECT_LT(r.min_index[sa::kElbow], p.stop[sa::kElbow] * 1.1);   // 실제로 경계까지 갔는지
   EXPECT_GT(r.final_q(2), 0.0);                                   // 팔꿈치가 뒤집히지 않음
+}
+
+// 손을 어깨에서 멀어지는 쪽으로 곧게 미는 명령. 예전: 경계 앞에서 J2 가 계속 돌아 옆으로 255 mm 휘둘리고 51° 기울었음
+TEST(TwistTowardSingularity, StraightStretchDoesNotSwing)
+{
+  sa::ArmKinematics kin(urdf());
+  const sa::Params p = default_controller_params();
+  const sa::Vector6d q0 = vec6(0, 0.35, 1.1, 0, 1.0, 0);
+  const double x = 0.411 * std::sin(q0(1)) + 0.368 * std::sin(q0(1) + q0(2));
+  const double z = 0.411 * std::cos(q0(1)) + 0.368 * std::cos(q0(1) + q0(2));
+  const double left = (0.411 + 0.368 - std::hypot(x, z)) * 1000.0;   // 다 뻗기까지 남은 거리 (mm)
+  const auto r = sa::simulate_twist(kin, q0, vec6(x, 0, z, 0, 0, 0) * (0.05 / std::hypot(x, z)), p, 4.0);
+  std::printf("곧게 뻗기: %.1f mm 중 %.1f mm 감, 옆으로 %.1f mm, 기울어짐 %.2f°, 손 속도/명령 %.2f, 최소 팔꿈치 지표 %.4f\n",
+    left, r.along, r.sideways, r.rotation, r.max_twist_ratio, r.min_index[sa::kElbow]);
+  expect_never_crosses(r, p, "곧게 뻗기");
+  EXPECT_LT(r.min_index[sa::kElbow], p.stop[sa::kElbow] * 1.1);   // 실제로 경계까지 갔는지
+  EXPECT_GT(r.along, 0.95 * left);
+  EXPECT_LT(r.sideways, 3.0);
+  EXPECT_LT(r.rotation, 2.0);
+}
+
+// 관절 위치 한계도 같은 문제: J3 가 접히는 한계(150°)에 닿아도 다른 관절이 남아 손이 휘둘리지 않아야 함
+TEST(TwistTowardSingularity, JointLimitDoesNotSwing)
+{
+  sa::ArmKinematics kin(urdf());
+  sa::Params p = default_controller_params();
+  p.lower = vec6(-6.2832, -6.2832, -2.618, -6.2832, -6.2832, -6.2832);
+  p.upper = -p.lower;
+  const auto r = sa::simulate_twist(kin, vec6(0, -0.6, 2.3, 0, 1.2, 0), vec6(-0.05, 0, -0.03, 0, 0, 0), p, 4.0);
+  std::printf("J3 한계:  끝 q3 %.3f (한계 %.3f), 옆으로 %.1f mm, 기울어짐 %.2f°, 손 속도/명령 %.2f\n",
+    r.final_q(2), p.upper(2), r.sideways, r.rotation, r.max_twist_ratio);
+  expect_never_crosses(r, p, "J3 한계");
+  EXPECT_GT(r.final_q(2), p.upper(2) - p.position_margin - 0.02);   // 실제로 한계까지 갔는지
+  EXPECT_LE(r.final_q(2), p.upper(2) - p.position_margin + 1e-3);
+  EXPECT_LT(r.rotation, 2.0);
 }
 
 TEST(TwistTowardSingularity, ShoulderStopsAtBoundary)

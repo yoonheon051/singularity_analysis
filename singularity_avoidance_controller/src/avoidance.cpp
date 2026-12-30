@@ -141,6 +141,61 @@ Solution solve_constraints(const Vector6d & desired, const Constraints & c)
   return out;
 }
 
+Solution solve_constraints_in_task(const Vector6d & desired, const Constraints & c, const Matrix6d & J)
+{
+  Solution out;
+  out.dq = desired;
+
+  // 제약을 모두 g · q̇ ≥ b 꼴로: 지표, 그리고 관절마다 아래·위
+  constexpr int kMaxRows = kNumKinds + 12;
+  std::array<Vector6d, kMaxRows> g;
+  std::array<double, kMaxRows> b{};
+  int n = 0;
+  for (; n < c.count; ++n) {
+    g[n] = c.g[n];
+    b[n] = c.b[n];
+  }
+  for (int i = 0; i < 6; ++i) {
+    g[n] = Vector6d::Unit(i);
+    b[n++] = c.lower(i);
+    g[n] = -Vector6d::Unit(i);
+    b[n++] = -c.upper(i);
+  }
+  bool ok = true;
+  for (int i = 0; i < n; ++i) {ok = ok && g[i].dot(desired) >= b[i];}
+  if (ok) {return out;}
+
+  // M = Jᵀ J + kJointCost² I 기준으로 가장 가까운 점. 답은 desired + Σ mᵢ M⁻¹ gᵢ, mᵢ ≥ 0 꼴이라 mᵢ 를 하나씩 되풀이해 맞춘다
+  const Matrix6d M = J.transpose() * J + kJointCost * kJointCost * Matrix6d::Identity();
+  const Eigen::LDLT<Matrix6d> ldlt(M);
+  std::array<Vector6d, kMaxRows> Mg;   // M⁻¹ gᵢ
+  std::array<double, kMaxRows> gain{}, m{};
+  for (int i = 0; i < n; ++i) {
+    Mg[i] = ldlt.solve(g[i]);
+    gain[i] = g[i].dot(Mg[i]);
+  }
+  while (out.iterations < kMaxIterations) {
+    ++out.iterations;
+    double change = 0.0;
+    for (int i = 0; i < n; ++i) {
+      const double next = std::max(0.0, m[i] + (b[i] - g[i].dot(out.dq)) / gain[i]);
+      out.dq += (next - m[i]) * Mg[i];
+      change = std::max(change, std::abs(next - m[i]) * std::sqrt(gain[i]));
+      m[i] = next;
+    }
+    if (change < 1e-10) {break;}
+  }
+  for (int i = 0; i < n; ++i) {
+    if (m[i] <= 0.0) {continue;}
+    if (i < c.count) {
+      out.dampers |= kDamperWrist << c.kind[i];
+    } else {
+      out.box_active = true;
+    }
+  }
+  return out;
+}
+
 void add_damper_constraints(Constraints & c, const Indices & s, const Gradients & grads, const Params & p)
 {
   for (int k = 0; k < kNumKinds; ++k) {
@@ -193,15 +248,10 @@ bool apply_acceleration_limit(Vector6d & dq, const Vector6d & dq_prev, double ma
 {
   if (max_acceleration <= 0 || dt <= 0) {return false;}
   const double step = max_acceleration * dt;
-  bool changed = false;
-  for (int i = 0; i < 6; ++i) {
-    const double v = std::clamp(dq(i), dq_prev(i) - step, dq_prev(i) + step);
-    if (v != dq(i)) {
-      dq(i) = v;
-      changed = true;
-    }
-  }
-  return changed;
+  const double change = (dq - dq_prev).cwiseAbs().maxCoeff();
+  if (change <= step) {return false;}
+  dq = dq_prev + (dq - dq_prev) * (step / change);
+  return true;
 }
 
 Result step(const Matrix6d & J, const Vector6d & xdot, const Vector6d & q, const Indices & s,
@@ -211,20 +261,21 @@ Result step(const Matrix6d & J, const Vector6d & xdot, const Vector6d & q, const
   r.dq = damped_least_squares(J, xdot, p.dls_epsilon, p.dls_lambda_max, &r.sigma_min, &r.lambda);
   if (r.lambda > 0) {r.active |= kDlsActive;}
 
-  // 2 + 3. 지표 감속과 관절 위치 한계를 한꺼번에
+  // 2 + 3. 지표 감속과 관절 위치 한계를 한꺼번에. 말단이 명령에서 가장 덜 벗어나게 고친 뒤, 덜 풀린 만큼을 관절 속도에서 마저 지킨다
   Constraints c;
   position_bounds(q, p, c.lower, c.upper);
   if (grads) {add_damper_constraints(c, s, *grads, p);}
-  const Solution first = solve_constraints(r.dq, c);
+  const Solution task = solve_constraints_in_task(r.dq, c, J);
+  const Solution first = solve_constraints(task.dq, c);
   r.dq = first.dq;
-  r.active |= first.dampers;
-  if (first.box_active) {r.active |= kPositionLimit;}
+  r.active |= task.dampers | first.dampers;
+  if (task.box_active || first.box_active) {r.active |= kPositionLimit;}
 
   // 4. 방향을 유지한 채 전체를 줄임 (다가가는 속도도 같이 줄어 2·3 은 그대로 지켜짐)
   r.velocity_scale = scale_to_velocity_limits(r.dq, p.max_velocity);
   if (r.velocity_scale < 1.0) {r.active |= kVelocityScaled;}
 
-  // 5. 관절마다 자르기만 하면 2~4 가 깨질 수 있어, 가속도 한계까지 넣은 범위에서 다시 품
+  // 5. 줄이기만 하면 2~4 가 깨질 수 있어, 가속도 한계까지 넣은 범위에서 다시 품
   Vector6d limited = r.dq;
   if (apply_acceleration_limit(limited, dq_prev, p.max_acceleration, dt)) {
     r.active |= kAccelLimited;
@@ -238,7 +289,7 @@ Result step(const Matrix6d & J, const Vector6d & xdot, const Vector6d & q, const
       c.lower(i) = std::clamp(c.lower(i), dq_prev(i) - change, dq_prev(i) + change);
       c.upper(i) = std::clamp(c.upper(i), dq_prev(i) - change, dq_prev(i) + change);
     }
-    const Solution second = solve_constraints(r.dq, c);
+    const Solution second = solve_constraints(limited, c);
     r.dq = second.dq;
     r.active |= second.dampers;
   }

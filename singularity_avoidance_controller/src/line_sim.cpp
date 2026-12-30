@@ -73,6 +73,9 @@ TwistSimResult simulate_twist(ArmKinematics & kin, const Vector6d & q0, const Ve
   TwistSimResult res;
   Vector6d q = q0;
   Vector6d dq_prev = Vector6d::Zero();
+  const Eigen::Isometry3d T0 = kin.forward(q0);
+  const Eigen::Vector3d line = xdot.head<3>().norm() > 1e-9 ? Eigen::Vector3d(xdot.head<3>().normalized())
+    : Eigen::Vector3d(Eigen::Vector3d::Zero());
   const int n = static_cast<int>(std::lround(duration / dt));
   for (int i = 0; i <= n; ++i) {
     Matrix6d J;
@@ -80,7 +83,12 @@ TwistSimResult simulate_twist(ArmKinematics & kin, const Vector6d & q0, const Ve
     kin.jacobians(q, J, Jw);
     const Indices s = singularity_indices(J, Jw);
     for (int k = 0; k < kNumKinds; ++k) {res.min_index[k] = std::min(res.min_index[k], s[k]);}
-    if (i == n) {break;}   // 마지막은 끝 자세의 지표만 확인
+    const Eigen::Isometry3d T = kin.forward(q);
+    const Eigen::Vector3d moved = T.translation() - T0.translation();
+    res.along = moved.dot(line) * 1000.0;
+    res.sideways = std::max(res.sideways, (moved - moved.dot(line) * line).norm() * 1000.0);
+    res.rotation = Eigen::AngleAxisd(T.linear() * T0.linear().transpose()).angle() * 57.29577951308232;
+    if (i == n) {break;}   // 마지막은 끝 자세만 확인
 
     Gradients g;
     const bool need = needs_gradients(s, params);
@@ -88,6 +96,7 @@ TwistSimResult simulate_twist(ArmKinematics & kin, const Vector6d & q0, const Ve
     const Vector6d dq = step(J, xdot, q, s, need ? &g : nullptr, dq_prev, dt, params).dq;
     res.max_joint_speed = std::max(res.max_joint_speed, dq.cwiseAbs().maxCoeff());
     res.max_joint_acceleration = std::max(res.max_joint_acceleration, (dq - dq_prev).cwiseAbs().maxCoeff() / dt);
+    if (xdot.norm() > 0) {res.max_twist_ratio = std::max(res.max_twist_ratio, (J * dq).norm() / xdot.norm());}
     q += dq * dt;
     dq_prev = dq;
   }

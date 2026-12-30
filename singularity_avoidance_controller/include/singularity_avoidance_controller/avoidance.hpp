@@ -7,13 +7,16 @@
 //      들어오면 지표가 줄어드는 속도를 제한한다.  ṡ = ∇s · q̇ ≥ b(s)
 //        b(s) = −k (s − stop)(influence − stop) / (influence − s)    stop < s < influence  (s → influence 에서 −∞: 제한 없음과 이어짐)
 //        b(s) = escape_gain (stop − s)                                s ≤ stop  (기본 0: 더 들어가지만 않음)
-//      → 연속 시간에서 s 는 stop 에 지수적으로 다가갈 뿐 넘지 않는다. 지키지 못하면 q̇ 를 ∇s 방향으로 가장 조금 고친다.
-//      즉 '위험한 방향' 성분만 막고 나머지(안전한 방향)는 그대로 둔다.
+//      → 연속 시간에서 s 는 stop 에 지수적으로 다가갈 뿐 넘지 않는다. 지키지 못하면 말단의 움직임이 명령에서 가장 덜
+//      벗어나는 q̇ 로 고친다 (solve_constraints_in_task). 즉 '위험한 방향' 성분만 막고 나머지(안전한 방향)는 그대로 둔다.
+//      관절 속도 기준으로 가장 조금 고치면 안 된다: 팔꿈치 지표는 J3 만 건드리므로 J3 만 줄고, 곧게 뻗으려고 J3 와 짝을
+//      이루던 J2 는 그대로 남아 손이 명령에 없는 옆 방향으로 크게 휘둘린다.
 //      M0609 에서 지표가 걸리는 관절은 손목 J5, 팔꿈치 J3, 어깨 J2·J3 이다. 팔꿈치와 어깨가 J3 에서 겹치므로
-//      하나씩 차례로 고치면 나중 것이 먼저 것을 다시 깬다. 그래서 solve_constraints 로 한꺼번에 푼다.
+//      하나씩 차례로 고치면 나중 것이 먼저 것을 다시 깬다. 그래서 한꺼번에 푼다.
 //   3. 관절 위치 한계: 한계 + 여유 쪽으로 가는 속도를 남은 거리에 비례해 줄임 (2 와 함께 품)
 //   4. 관절 속도 한계: 한 관절이라도 넘으면 전체를 같은 비율로 줄임 (방향 유지)
-//   5. 관절 가속도 한계: 이전 주기 명령과의 차이를 제한. 자른 뒤에도 2~4 가 지켜지도록 다시 한꺼번에 품.
+//   5. 관절 가속도 한계: 이전 주기 명령과의 차이를 모든 관절에서 같은 비율로 줄임 (관절마다 따로 자르면 출발·정지할 때
+//      손이 옆으로 튄다). 줄인 뒤에도 2~4 가 지켜지도록 다시 한꺼번에 품 (solve_constraints).
 //      모두 지킬 수 없으면 가속도 한계가 우선이고, 2 는 가능한 만큼만 지킨다
 #pragma once
 
@@ -110,13 +113,24 @@ struct Solution
 /// lower·upper 는 항상 지킨다. 지표 제약까지 모두 지킬 수 없으면 가능한 만큼만 지킨다. 메모리를 새로 잡지 않는다
 Solution solve_constraints(const Vector6d & desired, const Constraints & c);
 
+/// 제약에 맞게 고칠 때 관절이 desired 에서 벗어나는 양에 매기는 비용 (말단 1 m/s·1 rad/s 에 견준 관절 1 rad/s 의 크기).
+/// 0 에 가까우면 손목 특이점 옆에서 J4·J6 을 반대로 크게 돌리는 것이 '손은 거의 그대로' 라 공짜가 되어 두 관절이 헛돌고,
+/// 0.3 을 넘으면 관절 기준에 가까워져 손이 다시 휘둘린다. 0.1 은 M0609 에서 둘 다 일어나지 않는 값
+constexpr double kJointCost = 0.1;
+
+/// 같은 제약을 지키면서 말단의 움직임이 desired 에서 가장 덜 벗어나는 q̇:
+///   min |J (q̇ − desired)|² + kJointCost² |q̇ − desired|²   (DLS 처럼 1 m/s 와 1 rad/s 를 같은 크기로 봄)
+/// 이미 모두 지키면 desired 를 그대로 돌려준다. 되풀이 횟수 안에 덜 풀리면 제약을 조금 어길 수 있으므로 결과를
+/// solve_constraints 에 한 번 더 넣어 쓴다. 메모리를 새로 잡지 않는다
+Solution solve_constraints_in_task(const Vector6d & desired, const Constraints & c, const Matrix6d & J);
+
 /// 영향 구간 안의 지표마다 제약 ∇s · q̇ ≥ b(s) 를 추가
 void add_damper_constraints(Constraints & c, const Indices & s, const Gradients & grads, const Params & p);
 
 /// 2 의 하한 b(s). 영향 구간 밖이면 -inf
 double damper_bound(double s, double stop, double influence, double gain, double escape_gain);
 
-/// 2. 지표 감속만 따로 (관절 한계 없이). 고친 지표 종류를 비트(kDamperWrist << kind)로 돌려줌
+/// 지표 감속만 관절 속도 기준으로 따로 (관절 한계 없이). 고친 지표 종류를 비트(kDamperWrist << kind)로 돌려줌
 std::uint32_t apply_dampers(Vector6d & dq, const Indices & s, const Gradients & grads, const Params & p);
 
 /// 3. 관절 위치 한계. 고쳤으면 true
@@ -125,7 +139,7 @@ bool apply_position_limits(Vector6d & dq, const Vector6d & q, const Params & p);
 /// 4. 관절 속도 한계. 곱한 비율을 돌려줌 (1 = 그대로)
 double scale_to_velocity_limits(Vector6d & dq, const Vector6d & max_velocity);
 
-/// 5. 관절 가속도 한계. 고쳤으면 true
+/// 5. 관절 가속도 한계. 이전 명령에서 새 명령 쪽으로 곧게, 가장 많이 바뀌는 관절이 한계에 맞는 만큼만 감. 고쳤으면 true
 bool apply_acceleration_limit(Vector6d & dq, const Vector6d & dq_prev, double max_acceleration, double dt);
 
 /// 한 주기 전체. grads 는 영향 구간 안의 지표가 있을 때만 필요 (없으면 nullptr → 2 를 건너뜀)
