@@ -83,6 +83,8 @@ TwistSimResult simulate_twist(ArmKinematics & kin, const Vector6d & q0, const Ve
     kin.jacobians(q, J, Jw);
     const Indices s = singularity_indices(J, Jw);
     for (int k = 0; k < kNumKinds; ++k) {res.min_index[k] = std::min(res.min_index[k], s[k]);}
+    res.min_limit_distance = std::min({res.min_limit_distance, (params.upper - q).minCoeff(),
+          (q - params.lower).minCoeff()});
     const Eigen::Isometry3d T = kin.forward(q);
     const Eigen::Vector3d moved = T.translation() - T0.translation();
     res.along = moved.dot(line) * 1000.0;

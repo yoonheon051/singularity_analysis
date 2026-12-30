@@ -4,6 +4,7 @@
 //   3. 손목 특이점을 지나가는 직선 경로(velocity_demo.py 상황)를 닫힌 루프로: 역행렬은 폭주, 이 컨트롤러는 경계를 넘지 않음
 //   4. 팔꿈치·어깨 특이점, 그리고 둘이 겹치는 자세로 가는 명령을 닫힌 루프로: 어느 경계도 넘지 않고,
 //      손이 명령보다 크게 움직이지도 않음 (경계 앞에서 옆으로 휘둘리지 않음)
+//   5. 속도 한계를 100% 로 올린 빠른 명령: 가속도 한계 안에서 제때 멈춰 경계도 관절 위치 한계도 넘지 않음
 #include <gtest/gtest.h>
 
 #include <cmath>
@@ -332,6 +333,43 @@ TEST(Limits, PositionVelocityAcceleration)
   EXPECT_DOUBLE_EQ(small(0), 0.505);
 }
 
+// 제동 거리: 가속도 한계(의 80%)로 줄이면 정확히 경계에서 멈추는 속도까지만 허용
+TEST(Limits, BrakingDistance)
+{
+  const double a = 5.0, stop = 0.10;
+  EXPECT_DOUBLE_EQ(sa::stoppable_speed(0.4, a), std::sqrt(2 * sa::kBrakeShare * a * 0.4));
+  EXPECT_DOUBLE_EQ(sa::stoppable_speed(-0.1, a), 0.0);
+  EXPECT_TRUE(std::isinf(sa::stoppable_speed(0.4, 0.0)));   // 가속도 한계가 없으면 제한 없음
+
+  // 손목 지표 |sin q5|: 지표로 잰 하한이 q5 로 잰 제동 속도와 같아야 함 (사인이 굽은 만큼을 놓치지 않음)
+  for (const double q5 : {0.15, 0.6, 1.2}) {
+    const sa::Vector6d slope = vec6(0, 0, 0, 0, std::cos(q5), 0);
+    const double q5_speed = sa::braking_bound(std::sin(q5), stop, slope, a) / std::cos(q5);
+    EXPECT_NEAR(q5_speed, -sa::stoppable_speed(q5 - std::asin(stop), a), 1e-9) << q5;
+  }
+  const sa::Vector6d g = vec6(0, 0, 0, 0, 1, 0);
+  EXPECT_NEAR(sa::braking_bound(stop, stop, g, a), 0.0, 1e-9);
+  EXPECT_NEAR(sa::braking_bound(0.05, stop, g, a), 0.0, 1e-12);   // 안쪽에서도 더 들어가지만 않음
+  EXPECT_TRUE(std::isinf(sa::braking_bound(0.5, stop, g, 0.0)));
+
+  // 영향 구간 밖이라도 빠르면 기울기가 필요
+  sa::Params p;
+  const sa::Indices s = {0.8, 0.8, 0.8};
+  p.max_velocity = sa::m0609_velocity_limits();
+  EXPECT_FALSE(sa::needs_gradients(s, p));   // 가속도 한계 없음
+  p.max_acceleration = a;
+  EXPECT_TRUE(sa::needs_gradients(s, p));
+  p.max_velocity *= 0.25;
+  EXPECT_FALSE(sa::needs_gradients(s, p));   // 느리면 더 가까이 가서 줄여도 멈출 수 있음
+
+  // 관절 위치 한계도 같은 방식
+  p.lower = sa::Vector6d::Constant(-2.0);
+  p.upper = sa::Vector6d::Constant(2.0);
+  sa::Vector6d dq = sa::Vector6d::Constant(3.0);
+  EXPECT_TRUE(sa::apply_position_limits(dq, sa::Vector6d::Constant(1.45), p));
+  EXPECT_NEAR(dq(0), sa::stoppable_speed(0.5, a), 1e-9);
+}
+
 TEST(LineThroughWristSingularity, InverseExplodesAvoidanceHolds)
 {
   sa::ArmKinematics kin(urdf());
@@ -462,5 +500,49 @@ TEST(TwistTowardSingularity, RandomCommandsNeverCross)
         uniform(-0.5, 0.5), uniform(-0.5, 0.5), uniform(-0.5, 0.5));
     expect_never_crosses(sa::simulate_twist(kin, q, xdot, p), p, "무작위 " + std::to_string(runs));
     ++runs;
+  }
+}
+
+// 속도 한계 100% + 빠른 명령. 예전: 영향 구간에 들어온 뒤에야 줄이기 시작해, 제때 멈추지 못하고 경계를 넘는 일이 많았음
+TEST(TwistTowardSingularity, FastCommandsStopInTime)
+{
+  sa::ArmKinematics kin(urdf());
+  sa::Params p = default_controller_params();
+  p.max_velocity = sa::m0609_velocity_limits();
+  p.lower = vec6(-6.2832, -6.2832, -2.618, -6.2832, -6.2832, -6.2832);
+  p.upper = -p.lower;
+  std::mt19937 rng(20261230);
+  const auto uniform = [&](double lo, double hi) {return lo + (hi - lo) * (rng() / 4294967296.0);};
+  for (const double speed : {0.25, 0.5}) {
+    int runs = 0, at_boundary = 0, crossed = 0, at_limit = 0;
+    double lowest = 1e9, closest = 1e9;
+    while (runs < 60) {
+      sa::Vector6d q, xdot;
+      for (int i = 0; i < 6; ++i) {q(i) = uniform(-1, 1);}
+      q = q.cwiseProduct(vec6(3, 1.6, 2.5, 3, 2.5, 3));
+      const auto s = kin.indices(q);
+      bool outside = true;
+      for (int k = 0; k < sa::kNumKinds; ++k) {outside = outside && s[k] > p.stop[k] * 1.05;}
+      if (!outside) {continue;}
+      for (int i = 0; i < 6; ++i) {xdot(i) = uniform(-1, 1);}
+      xdot.head<3>() *= speed / xdot.head<3>().norm();         // m/s
+      xdot.tail<3>() *= 2.0 * speed / xdot.tail<3>().norm();   // rad/s
+      const auto r = sa::simulate_twist(kin, q, xdot, p, 3.0);
+      double ratio = 1e9;   // 경계에 견준 지표의 최솟값
+      for (int k = 0; k < sa::kNumKinds; ++k) {ratio = std::min(ratio, r.min_index[k] / p.stop[k]);}
+      EXPECT_LE(r.max_joint_acceleration, p.max_acceleration + 1e-6);
+      EXPECT_LE(r.max_joint_speed, p.max_velocity.maxCoeff() + 1e-9);
+      lowest = std::min(lowest, ratio);
+      closest = std::min(closest, r.min_limit_distance);
+      crossed += ratio < 0.98;
+      at_boundary += ratio < 1.1;
+      at_limit += r.min_limit_distance < p.position_margin + 0.01;
+      ++runs;
+    }
+    std::printf("빠른 명령 %.2f m/s: %d번 중 경계까지 간 것 %d번, 넘은 것 %d번 (최소 지표/경계 %.3f), "
+      "관절 한계까지 간 것 %d번 (남은 거리 %.4f rad)\n", speed, runs, at_boundary, crossed, lowest, at_limit, closest);
+    EXPECT_GT(at_boundary, 10) << speed;   // 실제로 경계까지 가는 명령들인지
+    EXPECT_EQ(crossed, 0) << speed;
+    EXPECT_GE(closest, p.position_margin - 1e-3) << speed;
   }
 }

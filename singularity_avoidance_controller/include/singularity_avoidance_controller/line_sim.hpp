@@ -35,6 +35,7 @@ struct TwistSimResult
   Indices min_index{1e9, 1e9, 1e9};
   double max_joint_speed = 0;         // rad/s
   double max_joint_acceleration = 0;  // rad/s²
+  double min_limit_distance = 1e9;    // 관절 위치 한계까지 남은 거리의 최솟값 (rad)
   Vector6d final_q = Vector6d::Zero();
   // 손이 명령대로 움직였는지
   double max_twist_ratio = 0;         // |J q̇| / |ẋ| 의 최댓값. 1 이하면 손이 명령보다 크게 움직인 적이 없음

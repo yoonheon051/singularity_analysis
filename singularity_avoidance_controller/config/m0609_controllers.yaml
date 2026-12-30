@@ -36,4 +36,4 @@ singularity_avoidance_controller:
     velocity_limit_factor: 0.25
     position_margin: 0.05              # rad
     position_gain: 10.0                # 1/s
-    max_joint_acceleration: 5.0        # rad/s². 0 이면 끔
+    max_joint_acceleration: 5.0        # rad/s². 0 이면 끔. 경계 앞 제동 거리도 이 값으로 잡으므로 로봇이 실제로 낼 수 있는 값이어야 함

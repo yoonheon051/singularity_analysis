@@ -49,10 +49,39 @@ double damper_bound(double s, double stop, double influence, double gain, double
   return escape_gain * (stop - s);
 }
 
+double stoppable_speed(double distance, double max_acceleration)
+{
+  if (max_acceleration <= 0) {return std::numeric_limits<double>::infinity();}
+  return std::sqrt(2.0 * kBrakeShare * max_acceleration * std::max(0.0, distance));
+}
+
+namespace
+{
+// 지표를 사인으로 보고 잰, 경계까지 남은 각 (rad)
+double angle_to_stop(double s, double stop)
+{
+  return std::asin(std::min(1.0, s)) - std::asin(std::min(1.0, stop));
+}
+}  // namespace
+
+double braking_bound(double s, double stop, const Vector6d & grad, double max_acceleration)
+{
+  if (max_acceleration <= 0) {return -std::numeric_limits<double>::infinity();}
+  // θ = asin(s) 로 보면 θ̇ = ṡ / cos θ 이고, 줄일 수 있는 θ̈ 은 a |∇s|∞ / cos θ 이다. 그래서 |ṡ| ≤ √(2 a |∇s|∞ cos θ · 남은 각)
+  const double cosine = std::sqrt(std::max(0.0, 1.0 - s * s));
+  if (cosine < 0.1) {return -std::numeric_limits<double>::infinity();}   // 지표의 꼭대기: 기울기가 0 에 가까워 쓸모없고 경계까지 멂
+  return -stoppable_speed(grad.cwiseAbs().maxCoeff() * cosine * angle_to_stop(s, stop), max_acceleration);
+}
+
 bool needs_gradients(const Indices & s, const Params & p)
 {
+  // 지표 하나에 관절이 둘까지 걸리므로(어깨 J2·J3) 다가가는 속도는 최고 관절 속도의 두 배까지로 봄
+  const double fastest = p.max_velocity.minCoeff() > 0 ? 2.0 * p.max_velocity.maxCoeff()
+    : std::numeric_limits<double>::infinity();
   for (int k = 0; k < kNumKinds; ++k) {
-    if (p.avoid[k] && s[k] < p.stop[k] * p.influence_factor) {return true;}
+    if (!p.avoid[k]) {continue;}
+    if (s[k] < p.stop[k] * p.influence_factor) {return true;}
+    if (stoppable_speed(angle_to_stop(s[k], p.stop[k]), p.max_acceleration) < fastest) {return true;}
   }
   return false;
 }
@@ -98,8 +127,10 @@ double smallest_multiplier(const Vector6d & base, const Vector6d & g, double b, 
 void position_bounds(const Vector6d & q, const Params & p, Vector6d & lower, Vector6d & upper)
 {
   for (int i = 0; i < 6; ++i) {
-    lower(i) = -p.position_gain * std::max(q(i) - (p.lower(i) + p.position_margin), 0.0);
-    upper(i) = p.position_gain * std::max((p.upper(i) - p.position_margin) - q(i), 0.0);
+    const double below = std::max(q(i) - (p.lower(i) + p.position_margin), 0.0);
+    const double above = std::max((p.upper(i) - p.position_margin) - q(i), 0.0);
+    lower(i) = -std::min(p.position_gain * below, stoppable_speed(below, p.max_acceleration));
+    upper(i) = std::min(p.position_gain * above, stoppable_speed(above, p.max_acceleration));
   }
 }
 }  // namespace
@@ -199,11 +230,13 @@ Solution solve_constraints_in_task(const Vector6d & desired, const Constraints &
 void add_damper_constraints(Constraints & c, const Indices & s, const Gradients & grads, const Params & p)
 {
   for (int k = 0; k < kNumKinds; ++k) {
-    const double influence = p.stop[k] * p.influence_factor;
-    if (!p.avoid[k] || s[k] >= influence) {continue;}
-    if (grads[k].squaredNorm() < 1e-12) {continue;}   // 기울기가 없으면 어느 쪽으로 가도 지표가 안 바뀜
+    if (!p.avoid[k] || grads[k].squaredNorm() < 1e-12) {continue;}   // 기울기가 없으면 어느 쪽으로 가도 지표가 안 바뀜
+    const double bound = std::max(
+      damper_bound(s[k], p.stop[k], p.stop[k] * p.influence_factor, p.damper_gain, p.escape_gain),
+      braking_bound(s[k], p.stop[k], grads[k], p.max_acceleration));
+    if (!std::isfinite(bound)) {continue;}
     c.g[c.count] = grads[k];
-    c.b[c.count] = damper_bound(s[k], p.stop[k], influence, p.damper_gain, p.escape_gain);
+    c.b[c.count] = bound;
     c.kind[c.count] = k;
     ++c.count;
   }
